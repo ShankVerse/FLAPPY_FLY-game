@@ -35,9 +35,9 @@ jobs:
           name: FlappyFly-Android-APK
           path: build/Android/*.apk
 
-      - name: Publish to GitHub Release
-        uses: softprops/action-gh-release@v2
-        with:
-          tag_name: v1.0
-          name: Flappy Fly (Mobile & Windows)
-          files: build/Android/*.apk
+     - name: Publish to GitHub Release
+       uses: softprops/action-gh-release@v2
+      with:
+        tag_name: v1.1
+        name: Flappy Fly v1.1 (Mobile & Windows)
+        files: build/Android/*.apk
