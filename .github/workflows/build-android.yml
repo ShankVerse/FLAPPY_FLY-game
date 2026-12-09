@@ -21,6 +21,7 @@ jobs:
         env:
           UNITY_LICENSE: ${{ secrets.UNITY_LICENSE }}
         with:
+          unityVersion: 6000.0.25f1
           targetPlatform: Android
           androidExportType: androidPackage
           buildName: FlappyFly
