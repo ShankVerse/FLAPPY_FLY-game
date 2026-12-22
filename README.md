@@ -34,13 +34,18 @@ Every core mechanic and pipeline stage in **Flappy Fly** was built and tuned dir
 
 ---
 
+## Credits
+
+Artwork: Basic 2D Side Scroller Art Kit by Jovial Games. Gameplay code by Muppa Shashank.
+
+---
+
 ## 📂 Repository Structure
 
 ```text
 FLAPPY_FLY-game/
 ├── Assets/
 │   ├── Scenes/          # Primary playable game scene (SampleScene.unity)
-│   ├── Scripts/         # Custom C# scripts for player physics, spawner, scoring, and UI
 │   └── ...              # 2D character sprites, castle obstacles, parallax clouds, and prefabs
 ├── ProjectSettings/     # Unity 6 player, 2D physics, orientation, and Android build settings
 └── .github/workflows/   # Automated Unity Android APK build and GitHub Release workflow
