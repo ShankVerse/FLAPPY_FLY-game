@@ -1,13 +1,31 @@
 # 🐦 Flappy Fly — Sky Edition (Unity 6)
 
-**Flappy Fly** is a 2D endless arcade flyer built in **Unity 6 (`6000.6.12f1`)** with C#, featuring an **iOS 26 Liquid Glass UI**, dynamic **Day → Sunset → Twilight → Dawn** parallax skies, procedural sound & particle juice, player retention systems, and universal **Android Landscape** aspect-ratio framing (`16:9`, `18:9`, `19.5:9`, `20:9`, `21:9`, and tablets).
+[![Build Android APK & Windows](https://github.com/ShankVerse/FLAPPY_FLY-game/actions/workflows/android-apk.yml/badge.svg)](https://github.com/ShankVerse/FLAPPY_FLY-game/actions/workflows/android-apk.yml)
+[![Latest Release](https://img.shields.io/github/v/release/ShankVerse/FLAPPY_FLY-game?label=download&color=brightgreen)](https://github.com/ShankVerse/FLAPPY_FLY-game/releases/latest)
+
+**Flappy Fly** is a 2D endless arcade flyer built in **Unity 6 (`6000.6.12f1`)** with C#, featuring an **iOS 26 Liquid Glass UI**, dynamic **Day → Sunset → Twilight → Dawn** parallax skies, procedural sound & particle juice, player retention systems, and universal **Android Landscape** + **Windows PC** support.
 
 ---
 
-## ✨ What's New (Sky Edition)
+## 📥 Download Flappy Fly
+
+**Easiest (no GitHub login needed):** Open the **[Latest Release page](https://github.com/ShankVerse/FLAPPY_FLY-game/releases/latest)** and download the file for your device under **Assets**:
+
+| Platform | File | Download | How to Play |
+| :--- | :--- | :--- | :--- |
+| **Android (Phone / Tablet)** | `FlappyBird.apk` | [Download APK](https://github.com/ShankVerse/FLAPPY_FLY-game/releases/latest/download/FlappyBird.apk) | Tap the APK to install (*allow "Install unknown apps"* if prompted). Plays in **Landscape** (`ARM64` + `ARMv7`). |
+| **Windows (PC 64-bit)** | `FlappyBird-Windows.zip` | [Download Windows ZIP](https://github.com/ShankVerse/FLAPPY_FLY-game/releases/latest/download/FlappyBird-Windows.zip) | Right-click → **Extract All**, then open **`FlappyBird.exe`**. Tap / Click / **Space** to flap. |
+
+> **Alternative (GitHub Actions Artifacts):** Every push to `main` also builds fresh artifacts in **[Actions → Build Android APK & Windows](https://github.com/ShankVerse/FLAPPY_FLY-game/actions/workflows/android-apk.yml)**. Open the latest green run, scroll past **Annotations** down to **Artifacts**, and click **`FlappyBird-Android-APK`** or **`FlappyBird-Windows-PC`** *(requires GitHub sign-in)*.
+>
+> *Note: Yellow `Shader warning in 'Hidden/Sentis/...'` annotations inside GitHub Actions logs are harmless warnings from Unity's package shaders — as long as the run is green, the download is valid.*
+
+---
+
+## ✨ What's New (Sky Edition — v2.0)
 
 - **iOS Liquid Glass UI (`LiquidGlassUI.cs` + `ProceduralAssets.cs`):** Translucent frosted glassmorphism cards, capsule pills, specular rim highlights, soft elevation shadows, crisp procedural vector icons, and full **Safe Area** notch/cutout support.
-- **Responsive Mobile Landscape Framing (`ResponsiveWorld.cs`):** Orientation locked to **Landscape Left / Right**, dynamic camera framing across all horizontal aspect ratios, full-bleed infinite scrolling parallax layers (sky gradient, glowing sun/moon, twinkling stars, dual clouds, mountains, bushes, ground), and dynamic off-screen pipe spawn/despawn bounds.
+- **Responsive Mobile Landscape Framing (`ResponsiveWorld.cs`):** Orientation locked to **Landscape Left / Right**, dynamic camera framing across all horizontal aspect ratios (`16:9`, `18:9`, `19.5:9`, `20:9`, `21:9`, and tablets), full-bleed infinite scrolling parallax layers (sky gradient, glowing sun/moon, twinkling stars, dual clouds, mountains, bushes, ground), and dynamic off-screen pipe spawn/despawn bounds.
 - **Living Sky Atmosphere Cycle:** Smooth transitions between **Morning → Sunset → Twilight → Dawn** as your score climbs.
 - **Juicy Arcade Feel (`PlayerScript.cs`, `JuiceFX.cs`, `SoundManager.cs`):**
   - Hover-bobbing **Ready** screen before your first tap (no sudden death on Play!).
@@ -30,10 +48,10 @@
 
 ---
 
-## 🎮 Builds & CI/CD
+## 🛠️ Builds & CI/CD
 
-- **Android Cloud APK:** Automatically built via GitHub Actions (`GameCI` + `IL2CPP`, universal `ARM64` + `ARMv7`) in [.github/workflows/android-apk.yml](.github/workflows/android-apk.yml).
-- **Local Windows Build Helper:** Run `build-android-local.bat` to build `Builds/FlappyBird.apk` with Unity's bundled OpenJDK 17 and `C:\WINDOWS\System32` injected automatically.
+- **Automated Cloud Builds (Android + Windows):** Defined in [.github/workflows/android-apk.yml](.github/workflows/android-apk.yml) using `GameCI` (`unity-builder@v4`). Pushing any `v*` tag automatically publishes both **`FlappyBird.apk`** and **`FlappyBird-Windows.zip`** to [GitHub Releases](https://github.com/ShankVerse/FLAPPY_FLY-game/releases).
+- **Local Windows Android Build Helper:** Run `build-android-local.bat` to build `Builds/FlappyBird.apk` locally with Unity's bundled OpenJDK 17 and `C:\WINDOWS\System32` injected automatically.
 
 ---
 

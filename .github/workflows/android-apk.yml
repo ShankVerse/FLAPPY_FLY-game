@@ -1,4 +1,4 @@
-name: Build Android APK
+name: Build Android APK & Windows
 
 on:
   workflow_dispatch:
@@ -52,4 +52,54 @@ jobs:
         if: startsWith(github.ref, 'refs/tags/v')
         uses: softprops/action-gh-release@v2
         with:
+          generate_release_notes: true
           files: build/Android/*.apk
+
+  build-windows:
+    name: Build Windows PC
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Read Unity version from ProjectVersion.txt
+        id: unity-version
+        shell: bash
+        run: |
+          VERSION=$(grep '^m_EditorVersion:' ProjectSettings/ProjectVersion.txt | awk '{print $2}' | tr -d '\r')
+          echo "version=$VERSION" >> "$GITHUB_OUTPUT"
+          echo "Detected Unity version: $VERSION"
+
+      - name: Build Windows Standalone with GameCI
+        id: build
+        uses: game-ci/unity-builder@v4
+        env:
+          UNITY_LICENSE: ${{ secrets.UNITY_LICENSE }}
+          UNITY_EMAIL: ${{ secrets.UNITY_EMAIL }}
+          UNITY_PASSWORD: ${{ secrets.UNITY_PASSWORD }}
+        with:
+          unityVersion: ${{ steps.unity-version.outputs.version }}
+          customImage: unityci/editor:ubuntu-${{ steps.unity-version.outputs.version }}-windows-mono-4.0.0
+          targetPlatform: StandaloneWindows64
+          buildName: FlappyBird
+          dockerShmSize: 2g
+
+      - name: Package Windows build as zip
+        shell: bash
+        run: |
+          mkdir -p dist
+          (cd build/StandaloneWindows64 && zip -r ../../dist/FlappyBird-Windows.zip .)
+          ls -lh dist/FlappyBird-Windows.zip
+
+      - name: Upload FlappyBird Windows artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: FlappyBird-Windows-PC
+          path: dist/FlappyBird-Windows.zip
+
+      - name: Attach Windows zip to GitHub Release on version tags
+        if: startsWith(github.ref, 'refs/tags/v')
+        uses: softprops/action-gh-release@v2
+        with:
+          generate_release_notes: true
+          files: dist/FlappyBird-Windows.zip
