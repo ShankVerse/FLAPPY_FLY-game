@@ -18,30 +18,43 @@ public class PlayerScript : MonoBehaviour
 
     void Update()
     {
-        if (isDead) return;
+        if (isDead || Time.timeScale == 0f)
+        {
+            return;
+        }
 
         bool jumpPressed = false;
 
-        // 1. Android Mobile Screen Touch support
-        if (Touchscreen.current != null && Touchscreen.current.primaryTouch.press.wasPressedThisFrame)
+        // 1. Android / mobile touch support (New Input System)
+        if (Touchscreen.current != null)
         {
-            // UI buttons (Start / Restart) meeda tap chesinappudu bird jump avvakunda check chestundi
-            int touchId = Touchscreen.current.primaryTouch.touchId.ReadValue();
-            if (EventSystem.current == null || !EventSystem.current.IsPointerOverGameObject(touchId))
+            var touches = Touchscreen.current.touches;
+            for (int i = 0; i < touches.Count; i++)
             {
-                jumpPressed = true;
+                var touch = touches[i];
+                if (touch.press.wasPressedThisFrame)
+                {
+                    int touchId = touch.touchId.ReadValue();
+                    if (EventSystem.current == null || !EventSystem.current.IsPointerOverGameObject(touchId))
+                    {
+                        jumpPressed = true;
+                        break;
+                    }
+                }
             }
         }
-        // 2. PC Editor Mouse Click support
-        else if (Mouse.current != null && Mouse.current.leftButton.wasPressedThisFrame)
+
+        // 2. PC mouse click support (New Input System)
+        if (!jumpPressed && Mouse.current != null && Mouse.current.leftButton.wasPressedThisFrame)
         {
             if (EventSystem.current == null || !EventSystem.current.IsPointerOverGameObject())
             {
                 jumpPressed = true;
             }
         }
-        // 3. PC Editor Spacebar support
-        else if (Keyboard.current != null && Keyboard.current.spaceKey.wasPressedThisFrame)
+
+        // 3. PC keyboard Spacebar support (New Input System)
+        if (!jumpPressed && Keyboard.current != null && Keyboard.current.spaceKey.wasPressedThisFrame)
         {
             jumpPressed = true;
         }
@@ -54,14 +67,21 @@ public class PlayerScript : MonoBehaviour
 
     private void OnCollisionEnter2D(Collision2D collision)
     {
-        if (isDead) return;
+        if (isDead)
+        {
+            return;
+        }
 
         if (collision.gameObject.CompareTag("Pipe") || collision.gameObject.CompareTag("Ground"))
         {
             isDead = true;
-            if (ScoreManager.instance != null)
+            ScoreManager manager = ScoreManager.instance != null
+                ? ScoreManager.instance
+                : FindFirstObjectByType<ScoreManager>();
+
+            if (manager != null)
             {
-                ScoreManager.instance.GameOver();
+                manager.GameOver();
             }
         }
     }

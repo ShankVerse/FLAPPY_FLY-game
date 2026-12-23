@@ -1,0 +1,33 @@
+name: Request Unity Activation File
+
+on:
+  workflow_dispatch:
+
+jobs:
+  requestManualActivationFile:
+    name: Request manual activation file
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Read Unity version from ProjectVersion.txt
+        id: unity-version
+        shell: bash
+        run: |
+          VERSION=$(grep '^m_EditorVersion:' ProjectSettings/ProjectVersion.txt | awk '{print $2}' | tr -d '\r')
+          echo "version=$VERSION" >> "$GITHUB_OUTPUT"
+          echo "Detected Unity version: $VERSION"
+
+      # Note: game-ci/unity-request-activation-file has no v3/v4 tag; v2 is the latest release.
+      - name: Request manual activation file
+        id: getManualLicenseFile
+        uses: game-ci/unity-request-activation-file@v2
+        with:
+          unityVersion: ${{ steps.unity-version.outputs.version }}
+
+      - name: Upload manual activation file artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: ManualActivationFile
+          path: ${{ steps.getManualLicenseFile.outputs.filePath }}

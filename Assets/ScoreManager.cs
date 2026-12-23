@@ -20,11 +20,23 @@ public class ScoreManager : MonoBehaviour
         {
             instance = this;
         }
+
+        EnsureScoreTextReference();
+    }
+
+    void OnDestroy()
+    {
+        if (instance == this)
+        {
+            instance = null;
+        }
     }
 
     void Start()
     {
-        Time.timeScale = 0f; // START nokke varaku bird kindha padakunda pause chestundi
+        EnsureScoreTextReference();
+
+        Time.timeScale = 0f; // Pause until player presses Start
         if (startPanel != null)
             startPanel.SetActive(true);
         if (gameOverPanel != null)
@@ -36,6 +48,20 @@ public class ScoreManager : MonoBehaviour
         UpdateHighScoreUI();
     }
 
+    private void EnsureScoreTextReference()
+    {
+        if (scoreText != null)
+        {
+            return;
+        }
+
+        GameObject scoreObj = GameObject.Find("PlayerScore");
+        if (scoreObj != null)
+        {
+            scoreText = scoreObj.GetComponent<Text>();
+        }
+    }
+
     public void StartGame()
     {
         if (startPanel != null)
@@ -43,9 +69,10 @@ public class ScoreManager : MonoBehaviour
         Time.timeScale = 1f;
     }
 
-    public void AddScore(int amount = 1)
+    public void AddScore(int scoreToAdd = 1)
     {
-        score += amount;
+        score += scoreToAdd;
+        EnsureScoreTextReference();
         if (scoreText != null)
             scoreText.text = score.ToString();
 
