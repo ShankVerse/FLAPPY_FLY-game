@@ -1,51 +1,42 @@
-# 🐦 Flappy Fly — 2D Arcade Flyer (Unity 6)
+# 🐦 Flappy Fly — Sky Edition (Unity 6)
 
-**Flappy Fly** is a handcrafted 2D endless arcade game built from scratch in **Unity 6 (`6000.6.12f1`)** using custom **C#** gameplay scripts, 2D rigidbody physics, and a responsive multi-platform UI. Developed solo as an original Game Jam entry for **Windows PC** and **Android Mobile**.
+**Flappy Fly** is a 2D endless arcade flyer built in **Unity 6 (`6000.6.12f1`)** with C#, featuring an **iOS 26 Liquid Glass UI**, dynamic **Day → Sunset → Twilight → Dawn** parallax skies, procedural sound & particle juice, player retention systems, and universal **Android Landscape** aspect-ratio framing (`16:9`, `18:9`, `19.5:9`, `20:9`, `21:9`, and tablets).
 
 ---
 
-## 📸 In-Game Screenshots
+## ✨ What's New (Sky Edition)
 
-| Start Screen | Active Gameplay | Game Over & Instant Restart |
+- **iOS Liquid Glass UI (`LiquidGlassUI.cs` + `ProceduralAssets.cs`):** Translucent frosted glassmorphism cards, capsule pills, specular rim highlights, soft elevation shadows, crisp procedural vector icons, and full **Safe Area** notch/cutout support.
+- **Responsive Mobile Landscape Framing (`ResponsiveWorld.cs`):** Orientation locked to **Landscape Left / Right**, dynamic camera framing across all horizontal aspect ratios, full-bleed infinite scrolling parallax layers (sky gradient, glowing sun/moon, twinkling stars, dual clouds, mountains, bushes, ground), and dynamic off-screen pipe spawn/despawn bounds.
+- **Living Sky Atmosphere Cycle:** Smooth transitions between **Morning → Sunset → Twilight → Dawn** as your score climbs.
+- **Juicy Arcade Feel (`PlayerScript.cs`, `JuiceFX.cs`, `SoundManager.cs`):**
+  - Hover-bobbing **Ready** screen before your first tap (no sudden death on Play!).
+  - Velocity-driven bird tilt, squash-and-stretch flap impulse, and ceiling clamp.
+  - Procedural synthesized audio (`AudioClip.Create`): flap whoosh, pentatonic combo score chimes, medal & new-best arpeggios, hit thud, and glass button ticks with persistent mute toggle.
+  - Particle bursts (flap puffs, center-gap sparkles, New Best confetti, crash dust), camera micro-shake, and impact flash.
+- **Player Retention Loop (`ScoreManager.cs`):**
+  - **Bronze (5+) / Silver (15+) / Gold (30+) / Platinum (50+)** metallic badges.
+  - **Next Medal Progress Bar** and animated score count-up on Game Over.
+  - **Streak Counter**, **PERFECT!** center-gap bonuses, and **NEW BEST!** celebration.
+  - Persistent **Best Score**, **Flights**, and **Total Pipes** stats (`PlayerPrefs`), plus **Pause / Resume** and instant replay.
+
+---
+
+## 📸 Screenshots (Original v1.1)
+
+| Start Screen | Active Gameplay | Game Over |
 | :---: | :---: | :---: |
 | ![Start Screen](start.png) | ![Active Gameplay](gameplay.png) | ![Game Over Screen](gameover.png) |
 
 ---
 
-## 🎮 Download & Play
+## 🎮 Builds & CI/CD
 
-Download the latest playable builds directly from **[Releases (`v1.1`)](https://github.com/ShankVerse/FLAPPY_FLY-game/releases/tag/v1.1)**:
-
-| Platform | Release Asset | Compatibility & Controls |
-| :--- | :--- | :--- |
-| **Android Mobile** | `FlappyFly.apk` | Android 7.0+ (Universal ARM64 & ARMv7, Landscape) — **Tap screen** to flap |
-| **Windows PC** | `FlappyFly-Windows.zip` | Windows 10 / 11 (64-bit) — Extract & run `FlappyFly.exe` (`Space` / `Left Click`) |
-
----
-## 🛠️ Handcrafted Unity Architecture & Systems
-
-Every core mechanic and pipeline stage in **Flappy Fly** was built and tuned directly inside the **Unity Editor** and **Visual Studio** without relying on pre-built game templates:
-
-* **2D Physics & Flap Controller (`Player`):** Custom `Rigidbody2D` gravity tuning, upward velocity impulse on input, and collision detection against obstacles and ground boundaries.
-* **Procedural Pillar Spawner (`PipeSpawner`):** Continuous instantiation of castle-pillar obstacle pairs with randomized vertical gap heights, timed spawn intervals, and off-screen object cleanup for stable frame rates.
-* **Trigger-Based Scoring & UI Loop (`ScoreManager`):** Real-time HUD score counter (`OnTriggerEnter2D` scoring zones), clean `Start Panel` initialization, and zero-latency `Game Over` restart state.
-* **Multi-Aspect Landscape Canvas:** Configured Unity `Canvas Scaler` (`1920×1080` reference resolution, `Scale With Screen Size`) and anchored HUD elements so scores and panels scale across 16:9, 18:9, and 20:9 displays without UI clipping.
-* **Automated Android CI/CD Pipeline:** Custom **GitHub Actions** workflow (`GameCI` + `IL2CPP`) that compiles universal `ARM64` + `ARMv7` Android APKs directly from Unity source code on every push.
+- **Android Cloud APK:** Automatically built via GitHub Actions (`GameCI` + `IL2CPP`, universal `ARM64` + `ARMv7`) in [.github/workflows/android-apk.yml](.github/workflows/android-apk.yml).
+- **Local Windows Build Helper:** Run `build-android-local.bat` to build `Builds/FlappyBird.apk` with Unity's bundled OpenJDK 17 and `C:\WINDOWS\System32` injected automatically.
 
 ---
 
 ## Credits
 
-Artwork: Basic 2D Side Scroller Art Kit by Jovial Games. Gameplay code by Muppa Shashank.
-
----
-
-## 📂 Repository Structure
-
-```text
-FLAPPY_FLY-game/
-├── Assets/
-│   ├── Scenes/          # Primary playable game scene (SampleScene.unity)
-│   └── ...              # 2D character sprites, castle obstacles, parallax clouds, and prefabs
-├── ProjectSettings/     # Unity 6 player, 2D physics, orientation, and Android build settings
-└── .github/workflows/   # Automated Unity Android APK build and GitHub Release workflow
+Artwork: Basic 2D Side Scroller Art Kit by Jovial Games. Gameplay code & Liquid Glass Edition by Muppa Shashank (`ShankVerse`).

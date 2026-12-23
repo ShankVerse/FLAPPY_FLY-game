@@ -9,7 +9,7 @@ public class ScoreTrigger : MonoBehaviour
 
     private void Start()
     {
-        scoreManager = FindFirstObjectByType<ScoreManager>();
+        scoreManager = FindAnyObjectByType<ScoreManager>();
         if (scoreManager == null)
         {
             scoreManager = ScoreManager.instance;
@@ -45,14 +45,17 @@ public class ScoreTrigger : MonoBehaviour
 
         if (scoreManager == null)
         {
-            scoreManager = FindFirstObjectByType<ScoreManager>() ?? ScoreManager.instance;
+            scoreManager = FindAnyObjectByType<ScoreManager>() ?? ScoreManager.instance;
         }
 
         if (scoreManager != null)
         {
-            scoreManager.AddScore(1);
+            // Reward flying cleanly near the middle of the pipe gap!
+            float gapCenterWorldY = transform.parent != null ? transform.parent.position.y + 0.42f : transform.position.y;
+            bool perfectCenter = Mathf.Abs(collision.transform.position.y - gapCenterWorldY) <= 0.72f;
+            scoreManager.AddScore(1, perfectCenter, collision.transform.position);
 #if UNITY_EDITOR
-            Debug.Log($"[ScoreTrigger] Scored +1 via {collision.name} (layer: {LayerMask.LayerToName(collision.gameObject.layer)})");
+            Debug.Log($"[ScoreTrigger] Scored +1 via {collision.name} (layer: {LayerMask.LayerToName(collision.gameObject.layer)}, perfect: {perfectCenter})");
 #endif
         }
 #if UNITY_EDITOR

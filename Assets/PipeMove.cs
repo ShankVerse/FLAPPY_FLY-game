@@ -2,13 +2,20 @@ using UnityEngine;
 
 public class PipeMove : MonoBehaviour
 {
-    public float speed = 2f;
+    public float speed = 5f;
 
     void Update()
     {
-        transform.position += Vector3.left * speed * Time.deltaTime;
+        if (ScoreManager.instance != null && ScoreManager.instance.State != ScoreManager.GameState.Playing)
+        {
+            return;
+        }
 
-        if (transform.position.x <= -10f)
+        float moveSpeed = ScoreManager.instance != null ? ScoreManager.instance.CurrentPipeSpeed : speed;
+        transform.position += Vector3.left * moveSpeed * Time.deltaTime;
+
+        float despawnX = ResponsiveWorld.Instance != null ? ResponsiveWorld.Instance.DespawnX : -14f;
+        if (transform.position.x <= despawnX)
         {
             Destroy(gameObject);
         }
