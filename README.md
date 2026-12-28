@@ -2,20 +2,24 @@
 
 [![Build Android APK, Windows & WebGL](https://github.com/ShankVerse/FLAPPY_FLY-game/actions/workflows/android-apk.yml/badge.svg)](https://github.com/ShankVerse/FLAPPY_FLY-game/actions/workflows/android-apk.yml)
 [![Latest Release](https://img.shields.io/github/v/release/ShankVerse/FLAPPY_FLY-game?label=download&color=brightgreen)](https://github.com/ShankVerse/FLAPPY_FLY-game/releases/latest)
+[![Play Online](https://img.shields.io/badge/play%20online-Vercel-000000?logo=vercel)](https://flappy-fly-sooty.vercel.app)
 
 **Flappy Fly** is a 2D endless arcade flyer built in **Unity 6 (`6000.6.12f1`)** with C#, featuring a multi-layer **iOS 26 Liquid Glass UI**, underdamped spring animations, dynamic **Morning → Sunset → Twilight → Dawn** parallax skies, procedural sound & particle juice, and universal **Android Landscape**, **Windows PC**, and **WebGL** support.
 
 ---
 
-## 📥 Download Flappy Fly
+## 🎮 Play Online or Download
 
-**Easiest (no GitHub login needed):** Open the **[Latest Release page](https://github.com/ShankVerse/FLAPPY_FLY-game/releases/latest)** and download the build for your device under **Assets**:
+**Play instantly in your browser (no download or login):** **[https://flappy-fly-sooty.vercel.app](https://flappy-fly-sooty.vercel.app)**
 
-| Platform | File | Download | How to Play |
+**Download installers (no GitHub login needed):** Open the **[Latest Release page](https://github.com/ShankVerse/FLAPPY_FLY-game/releases/latest)** and download the build for your device under **Assets**:
+
+| Platform | File | Download / Play | How to Play |
 | :--- | :--- | :--- | :--- |
+| **Web (Live — Vercel)** | Browser | [Play Now](https://flappy-fly-sooty.vercel.app) | Opens immediately in browser (`webgl` branch deployed on Vercel). Click / **Space** / **Up Arrow** to flap, **Esc** to Pause. |
 | **Android (Phone / Tablet)** | `FlappyBird.apk` | [Download APK](https://github.com/ShankVerse/FLAPPY_FLY-game/releases/latest/download/FlappyBird.apk) | Tap the APK to install (*allow "Install unknown apps"* if prompted). Plays in **Landscape** (`ARM64` + `ARMv7`). |
 | **Windows (PC 64-bit)** | `FlappyBird-Windows.zip` | [Download Windows ZIP](https://github.com/ShankVerse/FLAPPY_FLY-game/releases/latest/download/FlappyBird-Windows.zip) | Right-click → **Extract All**, then open **`FlappyBird.exe`**. Click / **Space** / **Up Arrow** to flap, **Esc** to Pause. |
-| **Web (Browser / Vercel)** | `FlappyBird-WebGL.zip` | [Download WebGL ZIP](https://github.com/ShankVerse/FLAPPY_FLY-game/releases/latest/download/FlappyBird-WebGL.zip) | Extract and deploy directly to **Vercel** (includes `vercel.json` MIME/compression headers) or any static web host. |
+| **Web (Self-host ZIP)** | `FlappyBird-WebGL.zip` | [Download WebGL ZIP](https://github.com/ShankVerse/FLAPPY_FLY-game/releases/latest/download/FlappyBird-WebGL.zip) | Extract and deploy directly to **Vercel** (includes `vercel.json` MIME/compression headers) or any static web host. |
 
 > **Alternative (GitHub Actions Artifacts):** Every push to `main` also builds fresh artifacts in **[Actions → Build Android APK, Windows & WebGL](https://github.com/ShankVerse/FLAPPY_FLY-game/actions/workflows/android-apk.yml)**. Open the latest green run, scroll past **Annotations** down to **Artifacts**, and download **`FlappyBird-Android-APK`**, **`FlappyBird-Windows-PC`**, or **`FlappyBird-WebGL`** *(requires GitHub sign-in)*.
 
