@@ -137,20 +137,25 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          echo "=== build/WebGL layout ==="
-          find build/WebGL -maxdepth 4 -print || true
-          INDEX_FILE=$(find build/WebGL -maxdepth 4 -type f -name "index.html" -print -quit)
+          echo "=== build/ layout ==="
+          find build -maxdepth 4 -print || true
+          INDEX_FILE=$(find build -maxdepth 5 -type f -name "index.html" -print -quit || true)
           if [ -z "${INDEX_FILE}" ]; then
-            echo "ERROR: index.html not found under build/WebGL"
+            echo "ERROR: index.html not found under build/"
             exit 1
           fi
           WEBGL_DIR=$(dirname "${INDEX_FILE}")
           echo "Detected WebGL output directory: ${WEBGL_DIR}"
-          cp vercel.json "${WEBGL_DIR}/vercel.json"
-          mkdir -p "${GITHUB_WORKSPACE}/dist"
+          ls -ld "${WEBGL_DIR}" || true
+          STAGE_DIR="${GITHUB_WORKSPACE}/webgl-stage"
+          rm -rf "${STAGE_DIR}"
+          mkdir -p "${STAGE_DIR}" "${GITHUB_WORKSPACE}/dist"
+          cp -r --no-preserve=mode,ownership "${WEBGL_DIR}/." "${STAGE_DIR}/"
+          cp "${GITHUB_WORKSPACE}/vercel.json" "${STAGE_DIR}/vercel.json"
           OUT_ZIP="${GITHUB_WORKSPACE}/dist/FlappyBird-WebGL.zip"
-          (cd "${WEBGL_DIR}" && zip -r "${OUT_ZIP}" .)
+          (cd "${STAGE_DIR}" && zip -r "${OUT_ZIP}" .)
           ls -lh "${OUT_ZIP}"
+          unzip -l "${OUT_ZIP}" || true
 
       - name: Upload FlappyBird WebGL artifact
         uses: actions/upload-artifact@v4
