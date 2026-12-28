@@ -1,0 +1,187 @@
+<!DOCTYPE html>
+<html lang="en-us">
+<head>
+  <meta charset="utf-8">
+  <meta http-equiv="Content-Type" content="text/html; charset=utf-8">
+  <meta name="viewport" content="width=device-width, height=device-height, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
+  <title>flappy fly — Sky Edition</title>
+  <style>
+    html, body {
+      margin: 0;
+      padding: 0;
+      width: 100%;
+      height: 100%;
+      overflow: hidden;
+      background: linear-gradient(180deg, #298ff5 0%, #75ccfc 55%, #d6f5ff 100%);
+      font-family: -apple-system, BlinkMacSystemFont, "SF Pro Display", "Segoe UI", Roboto, sans-serif;
+      user-select: none;
+      -webkit-user-select: none;
+      touch-action: manipulation;
+    }
+    #unity-container {
+      position: fixed;
+      inset: 0;
+      width: 100%;
+      height: 100%;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+    }
+    #unity-canvas {
+      width: 100%;
+      height: 100%;
+      display: block;
+      outline: none;
+    }
+    #loading-overlay {
+      position: fixed;
+      inset: 0;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      z-index: 10;
+      pointer-events: none;
+      transition: opacity 0.35s ease;
+    }
+    .glass-loader {
+      width: min(440px, 84vw);
+      padding: 32px 36px;
+      border-radius: 28px;
+      background: rgba(18, 34, 66, 0.56);
+      backdrop-filter: blur(22px) saturate(160%);
+      -webkit-backdrop-filter: blur(22px) saturate(160%);
+      border: 1.5px solid rgba(255, 255, 255, 0.42);
+      box-shadow: 0 24px 56px rgba(8, 22, 52, 0.42), inset 0 1.5px 0 rgba(255, 255, 255, 0.65);
+      text-align: center;
+      color: #fff;
+    }
+    .badge {
+      display: inline-block;
+      padding: 5px 14px;
+      border-radius: 999px;
+      background: rgba(82, 220, 255, 0.22);
+      border: 1px solid rgba(130, 232, 255, 0.48);
+      color: #7ee8ff;
+      font-size: 12px;
+      font-weight: 700;
+      letter-spacing: 1.4px;
+      margin-bottom: 10px;
+    }
+    h1 {
+      margin: 0 0 20px;
+      font-size: 36px;
+      font-weight: 800;
+      letter-spacing: 0.5px;
+      text-shadow: 0 3px 10px rgba(0, 12, 36, 0.45);
+    }
+    .bar-track {
+      width: 100%;
+      height: 14px;
+      border-radius: 999px;
+      background: rgba(255, 255, 255, 0.16);
+      border: 1px solid rgba(255, 255, 255, 0.24);
+      overflow: hidden;
+      padding: 2px;
+      box-sizing: border-box;
+    }
+    .bar-fill {
+      width: 0%;
+      height: 100%;
+      border-radius: 999px;
+      background: linear-gradient(90deg, #35d0ff, #4ef2a6);
+      transition: width 0.15s ease-out;
+    }
+    #loading-pct {
+      margin-top: 12px;
+      font-size: 13px;
+      font-weight: 600;
+      color: rgba(235, 245, 255, 0.85);
+    }
+    #fullscreen-btn {
+      position: fixed;
+      right: 16px;
+      bottom: 16px;
+      z-index: 5;
+      padding: 9px 14px;
+      border-radius: 999px;
+      border: 1.2px solid rgba(255, 255, 255, 0.45);
+      background: rgba(18, 34, 66, 0.48);
+      backdrop-filter: blur(14px);
+      -webkit-backdrop-filter: blur(14px);
+      color: #fff;
+      font-size: 12px;
+      font-weight: 700;
+      cursor: pointer;
+      opacity: 0.82;
+      transition: transform 0.15s ease, opacity 0.15s ease;
+    }
+    #fullscreen-btn:hover {
+      opacity: 1;
+      transform: scale(1.04);
+    }
+  </style>
+</head>
+<body>
+  <div id="unity-container">
+    <canvas id="unity-canvas" tabindex="-1"></canvas>
+  </div>
+
+  <div id="loading-overlay">
+    <div class="glass-loader">
+      <div class="badge">SKY EDITION</div>
+      <h1>FLAPPY FLY</h1>
+      <div class="bar-track"><div class="bar-fill" id="progress-fill"></div></div>
+      <div id="loading-pct">Loading 0%</div>
+    </div>
+  </div>
+
+  <button id="fullscreen-btn" type="button" title="Toggle Fullscreen">FULLSCREEN</button>
+
+  <script>
+    var canvas = document.querySelector("#unity-canvas");
+    var overlay = document.querySelector("#loading-overlay");
+    var fill = document.querySelector("#progress-fill");
+    var pct = document.querySelector("#loading-pct");
+    var fsBtn = document.querySelector("#fullscreen-btn");
+
+    var buildUrl = "Build";
+    var loaderUrl = buildUrl + "/WebGL.loader.js";
+    var config = {
+      arguments: [],
+      dataUrl: buildUrl + "/WebGL.data.unityweb",
+      frameworkUrl: buildUrl + "/WebGL.framework.js.unityweb",
+      codeUrl: buildUrl + "/WebGL.wasm.unityweb",
+      streamingAssetsUrl: "StreamingAssets",
+      fullscreenElementID: "unity-container",
+      companyName: "DefaultCompany",
+      productName: "flappy fly",
+      productVersion: "1.0"
+    };
+
+    var script = document.createElement("script");
+    script.src = loaderUrl;
+    script.onload = function () {
+      createUnityInstance(canvas, config, function (progress) {
+        var percent = Math.round(progress * 100);
+        fill.style.width = percent + "%";
+        pct.textContent = "Loading " + percent + "%";
+      }).then(function (unityInstance) {
+        overlay.style.opacity = "0";
+        setTimeout(function () { overlay.style.display = "none"; }, 360);
+        canvas.focus();
+
+        fsBtn.onclick = function () {
+          if (!document.fullscreenElement) {
+            unityInstance.SetFullscreen(1);
+          } else if (document.exitFullscreen) {
+            document.exitFullscreen();
+          }
+        };
+      }).catch(function (message) {
+        pct.textContent = "Failed to load: " + message;
+      });
+    };
+    document.body.appendChild(script);
+  </script>
+</body>
+</html>
