@@ -136,10 +136,21 @@ jobs:
       - name: Bundle vercel.json and package WebGL zip
         shell: bash
         run: |
-          cp vercel.json build/WebGL/FlappyBird/vercel.json
-          mkdir -p dist
-          (cd build/WebGL/FlappyBird && zip -r ../../../dist/FlappyBird-WebGL.zip .)
-          ls -lh dist/FlappyBird-WebGL.zip
+          set -euo pipefail
+          echo "=== build/WebGL layout ==="
+          find build/WebGL -maxdepth 4 -print || true
+          INDEX_FILE=$(find build/WebGL -maxdepth 4 -type f -name "index.html" -print -quit)
+          if [ -z "${INDEX_FILE}" ]; then
+            echo "ERROR: index.html not found under build/WebGL"
+            exit 1
+          fi
+          WEBGL_DIR=$(dirname "${INDEX_FILE}")
+          echo "Detected WebGL output directory: ${WEBGL_DIR}"
+          cp vercel.json "${WEBGL_DIR}/vercel.json"
+          mkdir -p "${GITHUB_WORKSPACE}/dist"
+          OUT_ZIP="${GITHUB_WORKSPACE}/dist/FlappyBird-WebGL.zip"
+          (cd "${WEBGL_DIR}" && zip -r "${OUT_ZIP}" .)
+          ls -lh "${OUT_ZIP}"
 
       - name: Upload FlappyBird WebGL artifact
         uses: actions/upload-artifact@v4
