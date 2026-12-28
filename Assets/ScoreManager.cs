@@ -1,6 +1,5 @@
 using UnityEngine;
 using UnityEngine.UI;
-using UnityEngine.SceneManagement;
 
 public class ScoreManager : MonoBehaviour
 {
@@ -28,7 +27,7 @@ public class ScoreManager : MonoBehaviour
     public int CurrentStreak { get; private set; } = 0;
     public bool IsNewBest { get; private set; } = false;
 
-    // Progressive difficulty curve (fair start, thrilling ramp!)
+    // Progressive difficulty curve (fair start, thrilling ramp)
     public float CurrentPipeSpeed => 4.8f + Mathf.Min(3.0f, Score * 0.06f);
     public float CurrentSpawnInterval => Mathf.Max(1.18f, 1.65f - Score * 0.012f);
 
@@ -36,7 +35,7 @@ public class ScoreManager : MonoBehaviour
     private const string GamesPlayedKey = "FlappyFly_GamesPlayed";
     private const string TotalPipesKey = "FlappyFly_TotalPipes";
 
-    private static bool skipTitleOnReload = false;
+    private GameState stateBeforePause = GameState.Playing;
     private int lastAnnouncedMedalTier = 0;
 
     void Awake()
@@ -45,6 +44,7 @@ public class ScoreManager : MonoBehaviour
         {
             instance = this;
         }
+        Time.timeScale = 1f;
         HighScore = PlayerPrefs.GetInt(HighScoreKey, 0);
         GamesPlayed = PlayerPrefs.GetInt(GamesPlayedKey, 0);
         TotalPipesCleared = PlayerPrefs.GetInt(TotalPipesKey, 0);
@@ -64,18 +64,8 @@ public class ScoreManager : MonoBehaviour
         EnsureScoreTextReference();
         if (scoreText != null) scoreText.text = "0";
         UpdateHighScoreUI();
-
-        if (skipTitleOnReload)
-        {
-            skipTitleOnReload = false;
-            SetState(GameState.Ready);
-        }
-        else
-        {
-            SetState(GameState.Title);
-        }
-
-        ResponsiveWorld.Instance?.SetScoreProgress(0);
+        SetState(GameState.Title);
+        ResponsiveWorld.Instance?.ResetToMorningImmediate();
     }
 
     public void SyncUIState()
@@ -91,20 +81,15 @@ public class ScoreManager : MonoBehaviour
         {
             case GameState.Title:
             case GameState.Ready:
-                Time.timeScale = 1f; // Keep parallax breeze & bird hover bob alive!
-                break;
             case GameState.Playing:
+            case GameState.GameOver:
                 Time.timeScale = 1f;
                 break;
             case GameState.Paused:
                 Time.timeScale = 0f;
                 break;
-            case GameState.GameOver:
-                Time.timeScale = 1f; // Let crash tumble + confetti particles animate smoothly!
-                break;
         }
 
-        // Legacy fallback panels stay off whenever LiquidGlassUI is active
         if (LiquidGlassUI.Instance != null)
         {
             if (startPanel != null) startPanel.SetActive(false);
@@ -143,6 +128,7 @@ public class ScoreManager : MonoBehaviour
         CurrentStreak = 0;
         IsNewBest = false;
         lastAnnouncedMedalTier = 0;
+        if (scoreText != null) scoreText.text = "0";
         SetState(GameState.Playing);
     }
 
@@ -181,10 +167,8 @@ public class ScoreManager : MonoBehaviour
 
         PlayerPrefs.Save();
 
-        // Update sky atmosphere cycle smoothly
         ResponsiveWorld.Instance?.SetScoreProgress(Score);
 
-        // Feedback: Audio + Particle Bursts + Popups
         SoundManager.Instance?.PlayScore(CurrentStreak);
         if (popupWorldPos != Vector3.zero)
         {
@@ -220,13 +204,14 @@ public class ScoreManager : MonoBehaviour
 
     public void TogglePause()
     {
-        if (State == GameState.Playing)
+        if (State == GameState.Playing || State == GameState.Ready)
         {
+            stateBeforePause = State;
             SetState(GameState.Paused);
         }
         else if (State == GameState.Paused)
         {
-            SetState(GameState.Playing);
+            ResumeGame();
         }
     }
 
@@ -234,7 +219,8 @@ public class ScoreManager : MonoBehaviour
     {
         if (State == GameState.Paused)
         {
-            SetState(GameState.Playing);
+            GameState resumeTo = (stateBeforePause == GameState.Ready) ? GameState.Ready : GameState.Playing;
+            SetState(resumeTo);
         }
     }
 
@@ -251,16 +237,62 @@ public class ScoreManager : MonoBehaviour
 
     public void RestartGame()
     {
-        skipTitleOnReload = true;
-        Time.timeScale = 1f;
-        SceneManager.LoadScene(SceneManager.GetActiveScene().buildIndex);
+        ResetWorldAndRunState();
+        SetState(GameState.Ready);
     }
 
     public void GoToTitle()
     {
-        skipTitleOnReload = false;
+        ResetWorldAndRunState();
+        SetState(GameState.Title);
+    }
+
+    public void ResetAllProgress()
+    {
+        HighScore = 0;
+        GamesPlayed = 0;
+        TotalPipesCleared = 0;
+        IsNewBest = false;
+        PlayerPrefs.SetInt(HighScoreKey, 0);
+        PlayerPrefs.SetInt(GamesPlayedKey, 0);
+        PlayerPrefs.SetInt(TotalPipesKey, 0);
+        PlayerPrefs.Save();
+        UpdateHighScoreUI();
+        LiquidGlassUI.Instance?.RefreshStatsAndSettings();
+    }
+
+    public void QuitGame()
+    {
+#if UNITY_EDITOR
+        UnityEditor.EditorApplication.isPlaying = false;
+#elif UNITY_STANDALONE_WIN
+        Application.Quit();
+#endif
+    }
+
+    private void ResetWorldAndRunState()
+    {
         Time.timeScale = 1f;
-        SceneManager.LoadScene(SceneManager.GetActiveScene().buildIndex);
+        Score = 0;
+        CurrentStreak = 0;
+        IsNewBest = false;
+        lastAnnouncedMedalTier = 0;
+        stateBeforePause = GameState.Playing;
+
+        EnsureScoreTextReference();
+        if (scoreText != null) scoreText.text = "0";
+        UpdateHighScoreUI();
+
+        PipeSpawner spawner = FindAnyObjectByType<PipeSpawner>();
+        if (spawner != null) spawner.ResetSpawner();
+
+        PlayerScript player = FindAnyObjectByType<PlayerScript>();
+        if (player != null) player.ResetPlayer();
+
+        JuiceFX.Instance?.ResetFX();
+        SoundManager.Instance?.StopAllSFX();
+        ResponsiveWorld.Instance?.ResetToMorningImmediate();
+        LiquidGlassUI.Instance?.ResetTransientUI();
     }
 
     void UpdateHighScoreUI()
@@ -273,10 +305,10 @@ public class ScoreManager : MonoBehaviour
 
     public static int GetMedalTier(int score)
     {
-        if (score >= 50) return 4; // Platinum
-        if (score >= 30) return 3; // Gold
-        if (score >= 15) return 2; // Silver
-        if (score >= 5) return 1;  // Bronze
+        if (score >= 50) return 4;
+        if (score >= 30) return 3;
+        if (score >= 15) return 2;
+        if (score >= 5) return 1;
         return 0;
     }
 

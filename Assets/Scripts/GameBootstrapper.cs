@@ -3,20 +3,50 @@ using UnityEngine.SceneManagement;
 
 /// <summary>
 /// Automatically boots ResponsiveWorld, SoundManager, JuiceFX, and LiquidGlassUI
-/// when SampleScene loads — zero fragile scene YAML edits required!
+/// on initial launch AND any subsequent scene load, and enforces mobile Landscape orientation.
 /// </summary>
 public static class GameBootstrapper
 {
+    private static bool hookRegistered = false;
+
     [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.AfterSceneLoad)]
-    private static void InitializeGameSystems()
+    private static void OnInitialSceneLoad()
+    {
+        if (!hookRegistered)
+        {
+            hookRegistered = true;
+            SceneManager.sceneLoaded += OnSceneLoaded;
+        }
+        InitializeGameSystems();
+    }
+
+    private static void OnSceneLoaded(Scene scene, LoadSceneMode mode)
+    {
+        InitializeGameSystems();
+    }
+
+    public static void InitializeGameSystems()
     {
         if (SceneManager.GetActiveScene().name != "SampleScene")
         {
             return;
         }
 
-        // Crisp 60+ fps on mobile Android
+        // Enforce horizontal Landscape on mobile devices
+        if (Application.isMobilePlatform)
+        {
+            Screen.autorotateToPortrait = false;
+            Screen.autorotateToPortraitUpsideDown = false;
+            Screen.autorotateToLandscapeLeft = true;
+            Screen.autorotateToLandscapeRight = true;
+            Screen.orientation = ScreenOrientation.AutoRotation;
+        }
+
+#if UNITY_WEBGL && !UNITY_EDITOR
+        Application.targetFrameRate = -1; // Let browser requestAnimationFrame pace smoothly
+#else
         Application.targetFrameRate = 60;
+#endif
         Screen.sleepTimeout = SleepTimeout.NeverSleep;
 
         if (SoundManager.Instance == null)

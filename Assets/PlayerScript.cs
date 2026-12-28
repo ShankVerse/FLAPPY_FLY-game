@@ -1,7 +1,8 @@
 using System.Collections;
+using System.Collections.Generic;
 using UnityEngine;
-using UnityEngine.InputSystem;
 using UnityEngine.EventSystems;
+using UnityEngine.InputSystem;
 
 public class PlayerScript : MonoBehaviour
 {
@@ -9,13 +10,16 @@ public class PlayerScript : MonoBehaviour
     public float flapstrengt = 5f;
 
     private bool isDead = false;
-    private float baseGravityScale = 1.9f;
-    private float effectiveFlapStrength = 7.4f;
-    private Vector3 baseScale = new Vector3(0.74f, 0.74f, 1f);
+    private float baseGravityScale = 2.0f;
+    private float effectiveFlapStrength = 7.6f;
+    private readonly Vector3 baseScale = new Vector3(0.74f, 0.74f, 1f);
     private Vector3 squashScale = Vector3.one;
     private float bobTime = 0f;
+    private float gameOverInputReadyTime = 0f;
     private Animator animator;
     private SpriteRenderer spriteRenderer;
+
+    private static readonly List<RaycastResult> uiRaycastResults = new List<RaycastResult>(8);
 
     void Start()
     {
@@ -28,22 +32,43 @@ public class PlayerScript : MonoBehaviour
 
         if (spriteRenderer != null)
         {
-            spriteRenderer.sortingOrder = 2; // Always render crisply in front of pipes & parallax
+            spriteRenderer.sortingOrder = 2;
         }
 
-        // Sleeker bird proportions for mobile landscape readability and fair pipe gaps
-        transform.localScale = baseScale;
-        squashScale = baseScale;
-
-        // Snappier arcade feel (falls crisply, responds immediately to taps)
         effectiveFlapStrength = Mathf.Max(flapstrengt, 7.6f);
         baseGravityScale = 2.0f;
 
         if (myRigidbody != null)
         {
+            myRigidbody.freezeRotation = true;
+        }
+
+        ResetPlayer();
+    }
+
+    public void ResetPlayer()
+    {
+        StopAllCoroutines();
+        isDead = false;
+        bobTime = 0f;
+        gameOverInputReadyTime = 0f;
+
+        squashScale = baseScale;
+        transform.localScale = baseScale;
+        transform.rotation = Quaternion.identity;
+
+        if (animator != null)
+        {
+            animator.speed = 1f;
+            animator.Rebind();
+            animator.Update(0f);
+        }
+
+        if (myRigidbody != null)
+        {
             myRigidbody.gravityScale = 0f;
             myRigidbody.linearVelocity = Vector2.zero;
-            myRigidbody.freezeRotation = true;
+            myRigidbody.angularVelocity = 0f;
         }
 
         float startX = ResponsiveWorld.Instance != null ? ResponsiveWorld.Instance.PlayerAnchorX : -2.6f;
@@ -53,11 +78,37 @@ public class PlayerScript : MonoBehaviour
     void Update()
     {
         ScoreManager sm = GetScoreManager();
-        ScoreManager.GameState state = sm != null ? sm.State : ScoreManager.GameState.Playing;
+        ScoreManager.GameState state = sm != null ? sm.State : ScoreManager.GameState.Title;
 
-        // Smooth squash-and-stretch recovery
+        // Smooth squash-and-stretch recovery (unscaled so scale settles cleanly)
         squashScale = Vector3.Lerp(squashScale, baseScale, Mathf.Min(1f, Time.unscaledDeltaTime * 12f));
         transform.localScale = squashScale;
+
+        // Global Escape key: close Settings modal first, otherwise Pause/Resume
+        if (Keyboard.current != null && Keyboard.current.escapeKey.wasPressedThisFrame)
+        {
+            if (LiquidGlassUI.Instance != null && LiquidGlassUI.Instance.IsSettingsOpen)
+            {
+                SoundManager.Instance?.PlayButton();
+                LiquidGlassUI.Instance.CloseSettings();
+                return;
+            }
+
+            if (state == ScoreManager.GameState.Playing ||
+                state == ScoreManager.GameState.Ready ||
+                state == ScoreManager.GameState.Paused)
+            {
+                SoundManager.Instance?.PlayButton();
+                sm?.TogglePause();
+                return;
+            }
+        }
+
+        // Ignore all gameplay/start shortcuts while Settings modal is open
+        if (LiquidGlassUI.Instance != null && LiquidGlassUI.Instance.IsSettingsOpen)
+        {
+            return;
+        }
 
         if (state == ScoreManager.GameState.Paused)
         {
@@ -78,7 +129,6 @@ public class PlayerScript : MonoBehaviour
                 myRigidbody.linearVelocity = Vector2.zero;
             }
 
-            // On Title screen, pressing Space starts cleanly; on Ready screen, first tap/Space immediately launches & flaps!
             if (state == ScoreManager.GameState.Title)
             {
                 if (Keyboard.current != null && (Keyboard.current.spaceKey.wasPressedThisFrame || Keyboard.current.enterKey.wasPressedThisFrame))
@@ -97,16 +147,19 @@ public class PlayerScript : MonoBehaviour
             return;
         }
 
-        // Dead: tumble gracefully + Space quick restart
+        // Dead / Game Over: tumble gracefully + Space/Enter quick restart after brief grace window
         if (isDead || state == ScoreManager.GameState.GameOver)
         {
             float targetZ = -80f;
             float z = Mathf.LerpAngle(transform.eulerAngles.z, targetZ, Mathf.Min(1f, Time.deltaTime * 6f));
             transform.rotation = Quaternion.Euler(0f, 0f, z);
 
-            if (state == ScoreManager.GameState.GameOver && Keyboard.current != null &&
+            if (state == ScoreManager.GameState.GameOver &&
+                Time.unscaledTime >= gameOverInputReadyTime &&
+                Keyboard.current != null &&
                 (Keyboard.current.spaceKey.wasPressedThisFrame || Keyboard.current.enterKey.wasPressedThisFrame))
             {
+                SoundManager.Instance?.PlayButton();
                 sm?.RestartGame();
             }
             return;
@@ -126,7 +179,7 @@ public class PlayerScript : MonoBehaviour
             float z = Mathf.LerpAngle(transform.eulerAngles.z, targetAngle, Mathf.Min(1f, Time.deltaTime * 11f));
             transform.rotation = Quaternion.Euler(0f, 0f, z);
 
-            // Prevent cheesing by flying above the top screen ceiling
+            // Prevent flying above the top screen ceiling
             float ceilingY = (ResponsiveWorld.Instance != null ? ResponsiveWorld.Instance.TopEdge : 5.3f) - 0.42f;
             if (transform.position.y > ceilingY)
             {
@@ -153,7 +206,7 @@ public class PlayerScript : MonoBehaviour
 
     private bool WasJumpPressed()
     {
-        // 1. Android / mobile multi-touch support (New Input System)
+        // 1. Mobile multi-touch support (New Input System + accurate UI raycast check)
         if (Touchscreen.current != null)
         {
             var touches = Touchscreen.current.touches;
@@ -162,8 +215,8 @@ public class PlayerScript : MonoBehaviour
                 var touch = touches[i];
                 if (touch.press.wasPressedThisFrame)
                 {
-                    int touchId = touch.touchId.ReadValue();
-                    if (EventSystem.current == null || !EventSystem.current.IsPointerOverGameObject(touchId))
+                    Vector2 touchPos = touch.position.ReadValue();
+                    if (!IsScreenPointOverUI(touchPos))
                     {
                         return true;
                     }
@@ -171,16 +224,17 @@ public class PlayerScript : MonoBehaviour
             }
         }
 
-        // 2. PC mouse click support
+        // 2. Desktop / WebGL left mouse click support (with exact pointer UI raycast check)
         if (Mouse.current != null && Mouse.current.leftButton.wasPressedThisFrame)
         {
-            if (EventSystem.current == null || !EventSystem.current.IsPointerOverGameObject())
+            Vector2 mousePos = Mouse.current.position.ReadValue();
+            if (!IsScreenPointOverUI(mousePos))
             {
                 return true;
             }
         }
 
-        // 3. PC keyboard Space / Up Arrow support
+        // 3. Desktop / WebGL keyboard Space / Up Arrow support
         if (Keyboard.current != null &&
             (Keyboard.current.spaceKey.wasPressedThisFrame || Keyboard.current.upArrowKey.wasPressedThisFrame))
         {
@@ -188,6 +242,18 @@ public class PlayerScript : MonoBehaviour
         }
 
         return false;
+    }
+
+    private static bool IsScreenPointOverUI(Vector2 screenPosition)
+    {
+        if (EventSystem.current == null) return false;
+        PointerEventData eventData = new PointerEventData(EventSystem.current)
+        {
+            position = screenPosition
+        };
+        uiRaycastResults.Clear();
+        EventSystem.current.RaycastAll(eventData, uiRaycastResults);
+        return uiRaycastResults.Count > 0;
     }
 
     private void OnCollisionEnter2D(Collision2D collision)
@@ -216,6 +282,7 @@ public class PlayerScript : MonoBehaviour
     private IEnumerator ShowGameOverDelayed(ScoreManager sm)
     {
         yield return new WaitForSecondsRealtime(0.42f);
+        gameOverInputReadyTime = Time.unscaledTime + 0.30f;
         if (sm != null)
         {
             sm.GameOver();

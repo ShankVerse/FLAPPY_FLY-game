@@ -2,13 +2,14 @@ using UnityEngine;
 
 /// <summary>
 /// Synthesizes crisp, zero-dependency arcade sound effects at runtime using AudioClip.Create.
-/// Works seamlessly on Windows and Android IL2CPP with persistent mute state.
+/// Supports persistent mute state and master volume across Windows, Android, and WebGL.
 /// </summary>
 public class SoundManager : MonoBehaviour
 {
     public static SoundManager Instance { get; private set; }
 
     private const string MutePrefKey = "FlappyFly_SoundMuted";
+    private const string VolumePrefKey = "FlappyFly_MasterVolume";
     private const int SampleRate = 22050;
 
     private AudioSource sfxSource;
@@ -20,6 +21,7 @@ public class SoundManager : MonoBehaviour
     private AudioClip[] scoreClips;
 
     public bool IsMuted { get; private set; }
+    public float MasterVolume { get; private set; } = 1f;
 
     private void Awake()
     {
@@ -31,6 +33,7 @@ public class SoundManager : MonoBehaviour
         Instance = this;
 
         IsMuted = PlayerPrefs.GetInt(MutePrefKey, 0) == 1;
+        MasterVolume = Mathf.Clamp01(PlayerPrefs.GetFloat(VolumePrefKey, 1f));
 
         sfxSource = gameObject.AddComponent<AudioSource>();
         sfxSource.playOnAwake = false;
@@ -46,53 +49,78 @@ public class SoundManager : MonoBehaviour
 
     public void ToggleMute()
     {
-        IsMuted = !IsMuted;
+        SetMuted(!IsMuted);
+        if (!IsMuted) PlayButton();
+    }
+
+    public void SetMuted(bool muted)
+    {
+        IsMuted = muted;
         PlayerPrefs.SetInt(MutePrefKey, IsMuted ? 1 : 0);
         PlayerPrefs.Save();
-        if (!IsMuted) PlayButton();
+    }
+
+    public void SetVolume(float volume)
+    {
+        MasterVolume = Mathf.Clamp01(volume);
+        if (MasterVolume > 0.01f && IsMuted)
+        {
+            IsMuted = false;
+            PlayerPrefs.SetInt(MutePrefKey, 0);
+        }
+        PlayerPrefs.SetFloat(VolumePrefKey, MasterVolume);
+        PlayerPrefs.Save();
+    }
+
+    public void StopAllSFX()
+    {
+        if (sfxSource != null)
+        {
+            sfxSource.Stop();
+        }
     }
 
     public void PlayFlap()
     {
-        if (IsMuted || sfxSource == null || flapClip == null) return;
+        if (IsMuted || MasterVolume <= 0.001f || sfxSource == null || flapClip == null) return;
         sfxSource.pitch = Random.Range(0.95f, 1.08f);
-        sfxSource.PlayOneShot(flapClip, 0.42f);
+        sfxSource.PlayOneShot(flapClip, 0.42f * MasterVolume);
     }
 
     public void PlayScore(int streak)
     {
-        if (IsMuted || sfxSource == null || scoreClips == null) return;
+        if (IsMuted || MasterVolume <= 0.001f || sfxSource == null || scoreClips == null) return;
         int idx = Mathf.Clamp(streak % scoreClips.Length, 0, scoreClips.Length - 1);
         sfxSource.pitch = 1f;
-        sfxSource.PlayOneShot(scoreClips[idx], 0.55f);
+        sfxSource.PlayOneShot(scoreClips[idx], 0.55f * MasterVolume);
     }
 
     public void PlayNewBest()
     {
-        if (IsMuted || sfxSource == null || newBestClip == null) return;
+        if (IsMuted || MasterVolume <= 0.001f || sfxSource == null || newBestClip == null) return;
         sfxSource.pitch = 1f;
-        sfxSource.PlayOneShot(newBestClip, 0.6f);
+        sfxSource.PlayOneShot(newBestClip, 0.6f * MasterVolume);
     }
 
     public void PlayMedal()
     {
-        if (IsMuted || sfxSource == null || medalClip == null) return;
+        if (IsMuted || MasterVolume <= 0.001f || sfxSource == null || medalClip == null) return;
         sfxSource.pitch = 1f;
-        sfxSource.PlayOneShot(medalClip, 0.5f);
+        sfxSource.PlayOneShot(medalClip, 0.5f * MasterVolume);
     }
 
     public void PlayHit()
     {
-        if (IsMuted || sfxSource == null || hitClip == null) return;
+        if (IsMuted || MasterVolume <= 0.001f || sfxSource == null || hitClip == null) return;
         sfxSource.pitch = 1f;
-        sfxSource.PlayOneShot(hitClip, 0.68f);
+        sfxSource.PlayOneShot(hitClip, 0.68f * MasterVolume);
     }
 
     public void PlayButton()
     {
-        if (IsMuted || sfxSource == null || clickClip == null) return;
+        if (IsMuted || MasterVolume <= 0.001f || sfxSource == null || clickClip == null) return;
         sfxSource.pitch = 1f;
-        sfxSource.PlayOneShot(clickClip, 0.35f);
+        sfxSource.PlayOneShot(clickClip, 0.35f * MasterVolume);
     }
 
     private void BuildClips()
@@ -103,7 +131,6 @@ public class SoundManager : MonoBehaviour
         newBestClip = CreateArpeggioClip("NewBest", new[] { 523.25f, 659.25f, 783.99f, 1046.5f }, 0.075f, 0.22f);
         medalClip = CreateArpeggioClip("Medal", new[] { 587.33f, 739.99f, 880f }, 0.08f, 0.26f);
 
-        // Pentatonic glass bell chimes for satisfying combo progression
         float[] notes = { 523.25f, 587.33f, 659.25f, 783.99f, 880f, 1046.5f };
         scoreClips = new AudioClip[notes.Length];
         for (int i = 0; i < notes.Length; i++)

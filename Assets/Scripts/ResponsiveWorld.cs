@@ -2,10 +2,9 @@ using System.Collections.Generic;
 using UnityEngine;
 
 /// <summary>
-/// Fixes mobile landscape aspect ratios across 16:9, 18:9, 19.5:9, 20:9, 21:9 phones and 4:3 tablets.
-/// Builds full-bleed scrolling parallax layers (sky gradient, sun/moon, twinkling stars, clouds,
-/// mountains, bushes, seamless ground) reusing the project's existing art sprites, and smoothly
-/// transitions Day -> Golden Hour -> Dusk -> Night -> Dawn as the player's score rises.
+/// Fixes mobile landscape aspect ratios across 16:9, 16:10, 19.5:9, 20:9, 21:9, and 4:3 tablets.
+/// Builds full-bleed scrolling parallax layers reusing the project's existing art sprites,
+/// and smoothly transitions Day -> Sunset -> Twilight -> Dawn as score rises.
 /// </summary>
 public class ResponsiveWorld : MonoBehaviour
 {
@@ -24,7 +23,7 @@ public class ResponsiveWorld : MonoBehaviour
     public float DespawnX => LeftEdge - 3.2f;
     public float PlayerAnchorX => Mathf.Clamp(-HalfWidth * 0.34f, -4.0f, -2.1f);
     public float GroundTopY { get; private set; } = -3.335f;
-    public string SkyPhaseName { get; private set; } = "DAY";
+    public string SkyPhaseName { get; private set; } = "MORNING";
 
     private const float BaseOrthoSize = 5.3f;
     private const float MinWorldHalfWidth = 7.8f;
@@ -60,18 +59,19 @@ public class ResponsiveWorld : MonoBehaviour
         public float speedMultiplier;
         public float y;
         public float scale;
+        public float phaseOffset;
         public int sortingOrder;
         public Transform root;
         public Sprite sprite;
 
-        public void Rebuild(float minTotalWidth)
+        public void Rebuild(float minTotalWidth, float centerOffsetX)
         {
             if (sprite == null) return;
             float spriteW = sprite.bounds.size.x * scale;
             if (spriteW <= 0.01f) return;
             tileWidth = spriteW;
 
-            int needed = Mathf.Max(3, Mathf.CeilToInt((minTotalWidth + spriteW * 2f) / spriteW) + 1);
+            int needed = Mathf.Max(3, Mathf.CeilToInt((minTotalWidth + spriteW * 2.5f) / spriteW) + 1);
             while (tiles.Count < needed)
             {
                 GameObject go = new GameObject($"Tile_{tiles.Count}");
@@ -83,7 +83,8 @@ public class ResponsiveWorld : MonoBehaviour
                 tiles.Add(sr);
             }
 
-            float startX = -needed * 0.5f * tileWidth;
+            float wrappedPhase = Mathf.Repeat(phaseOffset, tileWidth);
+            float startX = centerOffsetX - needed * 0.5f * tileWidth - wrappedPhase;
             for (int i = 0; i < tiles.Count; i++)
             {
                 tiles[i].gameObject.SetActive(i < needed);
@@ -227,7 +228,6 @@ public class ResponsiveWorld : MonoBehaviour
 
     private void BuildSceneLayers()
     {
-        // Grab sprites from existing scene objects so IL2CPP bundles them cleanly with zero missing refs
         Sprite cloudSprite = GrabAndHideSprite("Clouds_1");
         Sprite mountainSprite = GrabAndHideSprite("Mountain_2");
         Sprite bushSprite = GrabAndHideSprite("Bush_1");
@@ -245,7 +245,7 @@ public class ResponsiveWorld : MonoBehaviour
             if (gSr != null)
             {
                 groundSprite = gSr.sprite;
-                gSr.enabled = false; // Replaced by infinitely tiling ground strip
+                gSr.enabled = false;
             }
             groundCollider = groundObj.GetComponent<BoxCollider2D>();
             if (groundCollider != null)
@@ -254,7 +254,6 @@ public class ResponsiveWorld : MonoBehaviour
             }
         }
 
-        // 1. Dynamic smooth gradient sky backdrop
         GameObject skyGo = new GameObject("SkyGradient");
         skyGo.transform.SetParent(transform, false);
         skyTex = new Texture2D(1, 64, TextureFormat.RGBA32, false) { wrapMode = TextureWrapMode.Clamp, filterMode = FilterMode.Bilinear };
@@ -262,7 +261,6 @@ public class ResponsiveWorld : MonoBehaviour
         skyRenderer.sprite = Sprite.Create(skyTex, new Rect(0, 0, 1, 64), new Vector2(0.5f, 0.5f), 1f);
         skyRenderer.sortingOrder = -20;
 
-        // 2. Celestial sun/moon + soft glow
         GameObject glowGo = new GameObject("CelestialGlow");
         glowGo.transform.SetParent(transform, false);
         celestialGlowRenderer = glowGo.AddComponent<SpriteRenderer>();
@@ -277,7 +275,6 @@ public class ResponsiveWorld : MonoBehaviour
         celestialRenderer.sortingOrder = -17;
         celGo.transform.localScale = Vector3.one * 1.45f;
 
-        // 3. Twinkling night stars
         Sprite sparkle = ProceduralAssets.GetSparkleSprite();
         for (int i = 0; i < 24; i++)
         {
@@ -287,7 +284,7 @@ public class ResponsiveWorld : MonoBehaviour
             sr.sprite = sparkle;
             sr.sortingOrder = -16;
             sr.color = new Color(1f, 1f, 1f, 0f);
-            float sx = Random.Range(-15f, 15f);
+            float sx = Random.Range(-16f, 16f);
             float sy = Random.Range(-0.2f, 5.1f);
             st.transform.localPosition = new Vector3(sx, sy, 0f);
             st.transform.localScale = Vector3.one * Random.Range(0.10f, 0.28f);
@@ -295,14 +292,12 @@ public class ResponsiveWorld : MonoBehaviour
             starPhases.Add(Random.Range(0f, Mathf.PI * 2f));
         }
 
-        // 4. Seamless infinite parallax strips
-        cloudsFarStrip = CreateStrip("CloudsFar", cloudSprite, 0.10f, 1.35f, 0.90f, -15);
-        cloudsNearStrip = CreateStrip("CloudsNear", cloudSprite, 0.20f, 0.25f, 1.00f, -14);
-        mountainsStrip = CreateStrip("MountainsParallax", mountainSprite, 0.28f, -1.75f, 1.00f, -13);
-        bushesStrip = CreateStrip("BushesParallax", bushSprite, 0.52f, -3.05f, 1.25f, -12);
-        groundStrip = CreateStrip("GroundParallax", groundSprite, 1.00f, -4.30f, 1.00f, -1);
+        cloudsFarStrip = CreateStrip("CloudsFar", cloudSprite, 0.10f, 1.35f, 0.90f, 0f, -15);
+        cloudsNearStrip = CreateStrip("CloudsNear", cloudSprite, 0.20f, 0.25f, 1.00f, 4.5f, -14);
+        mountainsStrip = CreateStrip("MountainsParallax", mountainSprite, 0.28f, -1.75f, 1.00f, 0f, -13);
+        bushesStrip = CreateStrip("BushesParallax", bushSprite, 0.52f, -3.05f, 1.25f, 0f, -12);
+        groundStrip = CreateStrip("GroundParallax", groundSprite, 1.00f, -4.30f, 1.00f, 0f, -1);
 
-        // Solid earth fill below the ground sprite so 4:3 tablets never reveal sky under the floor
         GameObject subGo = new GameObject("GroundSubFill");
         subGo.transform.SetParent(transform, false);
         groundSubFill = subGo.AddComponent<SpriteRenderer>();
@@ -311,7 +306,7 @@ public class ResponsiveWorld : MonoBehaviour
         groundSubFill.sortingOrder = -2;
     }
 
-    private ParallaxStrip CreateStrip(string name, Sprite sprite, float speedMult, float y, float scale, int sortingOrder)
+    private ParallaxStrip CreateStrip(string name, Sprite sprite, float speedMult, float y, float scale, float phaseOffset, int sortingOrder)
     {
         GameObject root = new GameObject(name);
         root.transform.SetParent(transform, false);
@@ -322,6 +317,7 @@ public class ResponsiveWorld : MonoBehaviour
             speedMultiplier = speedMult,
             y = y,
             scale = scale,
+            phaseOffset = phaseOffset,
             sortingOrder = sortingOrder
         };
     }
@@ -344,8 +340,20 @@ public class ResponsiveWorld : MonoBehaviour
 
     public void SetScoreProgress(int score)
     {
-        // Smooth full sky cycle every 48 points (each atmosphere phase ~12 points)
         targetCycleT = (score / 12f) % Presets.Length;
+    }
+
+    public void ResetToMorningImmediate()
+    {
+        targetCycleT = 0f;
+        currentCycleT = 0f;
+        ApplyAtmosphere(0f, true);
+    }
+
+    public void SetDisplayMode(bool fullscreen, int width, int height)
+    {
+        FullScreenMode mode = fullscreen ? FullScreenMode.FullScreenWindow : FullScreenMode.Windowed;
+        Screen.SetResolution(width, height, mode);
     }
 
     private void Update()
@@ -355,15 +363,13 @@ public class ResponsiveWorld : MonoBehaviour
             UpdateCameraFraming(false);
         }
 
-        // Smooth atmospheric transition
         float diff = targetCycleT - currentCycleT;
         if (diff < -Presets.Length * 0.5f) diff += Presets.Length;
         if (diff > Presets.Length * 0.5f) diff -= Presets.Length;
         currentCycleT = (currentCycleT + diff * Mathf.Min(1f, Time.unscaledDeltaTime * 0.8f) + Presets.Length) % Presets.Length;
         ApplyAtmosphere(currentCycleT, false);
 
-        // Determine scroll speed from game state
-        float scrollSpeed = 1.6f; // Gentle ambient breeze on Title/Ready screen
+        float scrollSpeed = 1.6f;
         if (ScoreManager.instance != null)
         {
             if (ScoreManager.instance.State == ScoreManager.GameState.Playing)
@@ -380,7 +386,7 @@ public class ResponsiveWorld : MonoBehaviour
         float dx = -scrollSpeed * Time.unscaledDeltaTime;
         if (Mathf.Abs(dx) > 0.0001f)
         {
-            float leftBound = LeftEdge - 4f;
+            float leftBound = LeftEdge - 4.5f;
             cloudsFarStrip?.Scroll(dx, leftBound);
             cloudsNearStrip?.Scroll(dx, leftBound);
             mountainsStrip?.Scroll(dx, leftBound);
@@ -388,7 +394,6 @@ public class ResponsiveWorld : MonoBehaviour
             groundStrip?.Scroll(dx, leftBound);
         }
 
-        // Keep PipeSpawner synced off-screen right
         PipeSpawner spawner = FindAnyObjectByType<PipeSpawner>();
         if (spawner != null)
         {
@@ -408,7 +413,6 @@ public class ResponsiveWorld : MonoBehaviour
         float aspect = Screen.width / (float)Screen.height;
         float ortho = BaseOrthoSize;
 
-        // If on a narrow screen (e.g. 4:3 tablet or square foldable), zoom out slightly for fair sightline
         if (aspect * ortho < MinWorldHalfWidth)
         {
             ortho = MinWorldHalfWidth / Mathf.Max(0.5f, aspect);
@@ -419,12 +423,11 @@ public class ResponsiveWorld : MonoBehaviour
         HalfHeight = ortho;
         HalfWidth = ortho * aspect;
 
-        // Keep Ground bottom aligned cleanly at BottomEdge - 0.1f on zoomed-out screens
         CamCenterX = MainCam.transform.position.x;
         CamCenterY = MainCam.transform.position.y;
         JuiceFX.Instance?.SetCameraBasePosition(MainCam.transform.position);
 
-        float fullWidth = HalfWidth * 2f + 10f;
+        float fullWidth = HalfWidth * 2f + 12f;
         float fullHeight = HalfHeight * 2f + 4f;
 
         if (skyRenderer != null)
@@ -440,16 +443,11 @@ public class ResponsiveWorld : MonoBehaviour
             celestialGlowRenderer.transform.localPosition = sunPos;
         }
 
-        cloudsFarStrip?.Rebuild(fullWidth);
-        cloudsNearStrip?.Rebuild(fullWidth);
-        if (cloudsNearStrip != null && cloudsNearStrip.root != null)
-        {
-            // Phase-shift near cloud layer so it never overlaps the far layer symmetrically
-            cloudsNearStrip.root.localPosition = new Vector3(4.5f, 0f, 0f);
-        }
-        mountainsStrip?.Rebuild(fullWidth);
-        bushesStrip?.Rebuild(fullWidth);
-        groundStrip?.Rebuild(fullWidth);
+        cloudsFarStrip?.Rebuild(fullWidth, CamCenterX);
+        cloudsNearStrip?.Rebuild(fullWidth, CamCenterX);
+        mountainsStrip?.Rebuild(fullWidth, CamCenterX);
+        bushesStrip?.Rebuild(fullWidth, CamCenterX);
+        groundStrip?.Rebuild(fullWidth, CamCenterX);
 
         if (groundSubFill != null)
         {
@@ -467,7 +465,6 @@ public class ResponsiveWorld : MonoBehaviour
             groundCollider.size = sz;
         }
 
-        // Keep player anchored cleanly on left third if currently not playing mid-fall
         if (force && ScoreManager.instance != null && ScoreManager.instance.State != ScoreManager.GameState.Playing)
         {
             PlayerScript p = FindAnyObjectByType<PlayerScript>();
@@ -485,7 +482,7 @@ public class ResponsiveWorld : MonoBehaviour
         int i0 = Mathf.FloorToInt(cycleT) % Presets.Length;
         int i1 = (i0 + 1) % Presets.Length;
         float f = cycleT - Mathf.Floor(cycleT);
-        f = f * f * (3f - 2f * f); // smoothstep
+        f = f * f * (3f - 2f * f);
 
         SkyPreset a = Presets[i0];
         SkyPreset b = Presets[i1];

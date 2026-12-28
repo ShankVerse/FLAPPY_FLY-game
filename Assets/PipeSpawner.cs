@@ -9,6 +9,23 @@ public class PipeSpawner : MonoBehaviour
     private bool firstPipeSpawned = false;
     private float lastGapY = 0f;
 
+    public void ResetSpawner()
+    {
+        timer = 0f;
+        firstPipeSpawned = false;
+        lastGapY = 0f;
+
+        PipeMove[] activePipes = FindObjectsByType<PipeMove>();
+        for (int i = 0; i < activePipes.Length; i++)
+        {
+            if (activePipes[i] != null)
+            {
+                activePipes[i].gameObject.SetActive(false);
+                Destroy(activePipes[i].gameObject);
+            }
+        }
+    }
+
     void Update()
     {
         if (PipePair == null) return;
@@ -26,7 +43,7 @@ public class PipeSpawner : MonoBehaviour
 
         float interval = firstPipeSpawned
             ? (ScoreManager.instance != null ? ScoreManager.instance.CurrentSpawnInterval : SpawnTime)
-            : 0.45f; // Quick first pipe so gameplay feels snappy right after first flap!
+            : 0.45f; // Quick first pipe so gameplay feels snappy right after first flap
 
         timer += Time.deltaTime;
         if (timer >= interval)

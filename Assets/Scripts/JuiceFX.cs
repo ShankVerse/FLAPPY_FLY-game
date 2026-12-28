@@ -3,11 +3,15 @@ using UnityEngine;
 
 /// <summary>
 /// Lightweight particle bursts (flap feathers, score sparkles, confetti, crash dust)
-/// and camera micro-shake for juicy arcade game feel.
+/// and camera micro-shake for juicy arcade game feel, with clean reset and toggle support.
 /// </summary>
 public class JuiceFX : MonoBehaviour
 {
     public static JuiceFX Instance { get; private set; }
+
+    private const string ShakePrefKey = "FlappyFly_ScreenShake";
+
+    public bool ScreenShakeEnabled { get; private set; } = true;
 
     private struct ParticleItem
     {
@@ -37,6 +41,8 @@ public class JuiceFX : MonoBehaviour
             return;
         }
         Instance = this;
+        ScreenShakeEnabled = PlayerPrefs.GetInt(ShakePrefKey, 1) == 1;
+
         if (Camera.main != null)
         {
             cameraTransform = Camera.main.transform;
@@ -49,6 +55,18 @@ public class JuiceFX : MonoBehaviour
         if (Instance == this) Instance = null;
     }
 
+    public void SetScreenShakeEnabled(bool enabled)
+    {
+        ScreenShakeEnabled = enabled;
+        PlayerPrefs.SetInt(ShakePrefKey, enabled ? 1 : 0);
+        PlayerPrefs.Save();
+        if (!enabled && cameraTransform != null)
+        {
+            shakeTimer = 0f;
+            cameraTransform.localPosition = cameraBaseLocalPos;
+        }
+    }
+
     public void SetCameraBasePosition(Vector3 pos)
     {
         cameraBaseLocalPos = pos;
@@ -58,11 +76,30 @@ public class JuiceFX : MonoBehaviour
         }
     }
 
+    public void ResetFX()
+    {
+        shakeTimer = 0f;
+        shakeIntensity = 0f;
+        shakeDuration = 0f;
+        if (cameraTransform != null)
+        {
+            cameraTransform.localPosition = cameraBaseLocalPos;
+        }
+
+        for (int i = active.Count - 1; i >= 0; i--)
+        {
+            if (active[i].go != null)
+            {
+                Destroy(active[i].go);
+            }
+        }
+        active.Clear();
+    }
+
     private void Update()
     {
         float dt = Time.unscaledDeltaTime;
 
-        // Camera micro-shake
         if (cameraTransform != null && shakeTimer > 0f)
         {
             shakeTimer -= dt;
@@ -81,7 +118,6 @@ public class JuiceFX : MonoBehaviour
             }
         }
 
-        // Update particles
         for (int i = active.Count - 1; i >= 0; i--)
         {
             ParticleItem p = active[i];
@@ -107,6 +143,7 @@ public class JuiceFX : MonoBehaviour
 
     public void ShakeCamera(float intensity = 0.22f, float duration = 0.24f)
     {
+        if (!ScreenShakeEnabled) return;
         if (cameraTransform == null && Camera.main != null)
         {
             cameraTransform = Camera.main.transform;

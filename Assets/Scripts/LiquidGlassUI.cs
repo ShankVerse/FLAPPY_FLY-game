@@ -5,18 +5,17 @@ using UnityEngine.EventSystems;
 
 /// <summary>
 /// Builds and drives the complete iOS 26 Liquid Glass UI overlay at runtime:
-/// - Safe Area fitting for Android punch-holes, notches, and gesture bars
-/// - Clean Start Hero Card (bird fully visible and bobbing on the left!)
-/// - Floating "TAP TO FLY" pill in Ready state
-/// - Crisp top-center Liquid Glass Score Pill with spring pop animation
-/// - Top-left Sky Phase / Streak pill, top-right circular Pause & Sound glass buttons
-/// - Floating "+1" / "PERFECT!" / "NEW BEST!" animated popups
-/// - Liquid Glass Pause Modal
-/// - Liquid Glass Game Over Retention Card (Medal, Animated Score, Best, Milestone Progress Bar, Lifetime Stats, Play Again)
+/// - True multi-layer Liquid Glass (Soft Shadow + Frosted Grain Body + Un-tinted Specular Rim + Hover Sheen)
+/// - Underdamped iOS spring open/close animations & tactile pointer/hover button feedback (unscaled time)
+/// - Safe Area fitting for Android notches/cutouts + full-bleed edge-to-edge modal dimming
+/// - Complete button set: Play, Restart, Pause, Resume, Main Menu, Sound/Mute, Settings, and Windows-only Quit
+/// - Full Settings/Audio modal (Volume slider, Mute, Screen Shake toggle, Windows Resolution/Fullscreen, Reset Stats)
 /// </summary>
 public class LiquidGlassUI : MonoBehaviour
 {
     public static LiquidGlassUI Instance { get; private set; }
+
+    public bool IsSettingsOpen { get; private set; } = false;
 
     private Canvas canvas;
     private RectTransform safeAreaRoot;
@@ -26,13 +25,21 @@ public class LiquidGlassUI : MonoBehaviour
     private int lastScreenH = -1;
     private Rect lastSafeArea;
 
-    // Layers
+    // Layers & Modal FX
     private RectTransform titleLayer;
+    private LiquidGlassModalFX titleCardFX;
     private RectTransform readyLayer;
+    private LiquidGlassModalFX readyPillFX;
     private RectTransform hudLayer;
     private RectTransform pauseLayer;
+    private LiquidGlassModalFX pauseCardFX;
     private RectTransform gameOverLayer;
+    private LiquidGlassModalFX gameOverCardFX;
+    private RectTransform settingsLayer;
+    private LiquidGlassModalFX settingsCardFX;
     private RectTransform popupLayer;
+
+    private Image modalDimBackdrop;
     private Image flashOverlay;
 
     // Title widgets
@@ -40,9 +47,6 @@ public class LiquidGlassUI : MonoBehaviour
     private Text titleFlightsValue;
     private Image titleMedalIcon;
     private RectTransform playButtonRect;
-
-    // Ready widgets
-    private RectTransform readyPillRect;
 
     // HUD widgets
     private RectTransform scorePillRect;
@@ -54,6 +58,7 @@ public class LiquidGlassUI : MonoBehaviour
     private Image hudSoundIcon;
     private Image titleSoundIcon;
     private Image pauseSoundIcon;
+    private Image goSoundIcon;
 
     // Game Over widgets
     private RectTransform gameOverCardRect;
@@ -65,24 +70,50 @@ public class LiquidGlassUI : MonoBehaviour
     private Image goProgressFill;
     private Text goProgressLabel;
     private Text goStatsText;
-    private GameObject newBestBanner;
+    private LiquidGlassModalFX newBestBadgeFX;
+
+    // Settings widgets
+    private Slider volumeSlider;
+    private Text volumeValueText;
+    private Image settingsSoundIcon;
+    private Text settingsMuteLabel;
+    private Text settingsShakeLabel;
+    private Image settingsShakeCheck;
+    private Text settingsDisplayModeLabel;
+    private Text settingsResLabel;
+    private Text resetStatsBtnLabel;
+    private bool resetStatsArmed = false;
+
+    private static readonly (int w, int h)[] DesktopResolutions =
+    {
+        (1920, 1080),
+        (1920, 1200),
+        (1280, 720)
+    };
+    private int desktopResIndex = 0;
 
     // Animation state
     private float scorePopScale = 1f;
     private float flashAlpha = 0f;
     private Color flashColor = Color.white;
     private Coroutine countUpRoutine;
-    private bool skipNextTitleDelay;
+    private ScoreManager.GameState currentState = ScoreManager.GameState.Title;
 
     private static readonly Color TextWhite = new Color(1f, 1f, 1f, 1f);
-    private static readonly Color TextMuted = new Color(0.90f, 0.95f, 1f, 0.80f);
-    private static readonly Color AccentCyan = new Color(0.32f, 0.86f, 1.00f, 1f);
-    private static readonly Color AccentBlue = new Color(0.14f, 0.56f, 1.00f, 0.94f);
-    private static readonly Color AccentEmerald = new Color(0.16f, 0.82f, 0.54f, 0.94f);
+    private static readonly Color TextMuted = new Color(0.90f, 0.95f, 1f, 0.84f);
+    private static readonly Color AccentCyan = new Color(0.35f, 0.88f, 1.00f, 1f);
+    private static readonly Color AccentBlue = new Color(0.14f, 0.56f, 1.00f, 0.84f);
+    private static readonly Color AccentEmerald = new Color(0.14f, 0.80f, 0.52f, 0.86f);
+    private static readonly Color AccentCoral = new Color(0.92f, 0.28f, 0.34f, 0.80f);
     private static readonly Color AccentGold = new Color(1.00f, 0.84f, 0.24f, 1f);
-    private static readonly Color CardTint = new Color(0.10f, 0.16f, 0.28f, 0.56f);
-    private static readonly Color PillTint = new Color(0.10f, 0.16f, 0.30f, 0.54f);
+    private static readonly Color CardTint = new Color(0.08f, 0.14f, 0.26f, 0.62f);
+    private static readonly Color PillTint = new Color(0.09f, 0.15f, 0.28f, 0.58f);
+    private static readonly Color GlassSecondaryTint = new Color(0.76f, 0.86f, 1.00f, 0.24f);
     private static readonly Color InnerSlotTint = new Color(1f, 1f, 1f, 0.12f);
+
+    private static bool IsDesktopQuitSupported =>
+        Application.platform == RuntimePlatform.WindowsPlayer ||
+        Application.platform == RuntimePlatform.WindowsEditor;
 
     private void Awake()
     {
@@ -93,15 +124,30 @@ public class LiquidGlassUI : MonoBehaviour
         }
         Instance = this;
 
+        SyncCurrentDesktopResIndex();
         SetupCanvasAndHideLegacyUI();
         BuildAllLayers();
         ApplySafeArea();
         RefreshSoundIcons();
+        RefreshSettingsControls();
     }
 
     private void OnDestroy()
     {
         if (Instance == this) Instance = null;
+    }
+
+    private void SyncCurrentDesktopResIndex()
+    {
+        for (int i = 0; i < DesktopResolutions.Length; i++)
+        {
+            if (Screen.width == DesktopResolutions[i].w && Screen.height == DesktopResolutions[i].h)
+            {
+                desktopResIndex = i;
+                return;
+            }
+        }
+        desktopResIndex = 0;
     }
 
     private void SetupCanvasAndHideLegacyUI()
@@ -115,7 +161,6 @@ public class LiquidGlassUI : MonoBehaviour
             cGo.AddComponent<GraphicRaycaster>();
         }
 
-        // Reuse the bundled UI font guaranteed included in IL2CPP builds
         if (ScoreManager.instance != null && ScoreManager.instance.scoreText != null && ScoreManager.instance.scoreText.font != null)
         {
             uiFont = ScoreManager.instance.scoreText.font;
@@ -132,7 +177,6 @@ public class LiquidGlassUI : MonoBehaviour
         scaler.screenMatchMode = CanvasScaler.ScreenMatchMode.MatchWidthOrHeight;
         scaler.matchWidthOrHeight = 0.5f;
 
-        // Ensure EventSystem exists
         if (FindAnyObjectByType<EventSystem>() == null)
         {
             GameObject es = new GameObject("EventSystem");
@@ -140,7 +184,6 @@ public class LiquidGlassUI : MonoBehaviour
             es.AddComponent<UnityEngine.InputSystem.UI.InputSystemUIInputModule>();
         }
 
-        // Hide old static UI children cleanly without destroying scene references
         for (int i = 0; i < canvas.transform.childCount; i++)
         {
             Transform child = canvas.transform.GetChild(i);
@@ -148,20 +191,28 @@ public class LiquidGlassUI : MonoBehaviour
             child.gameObject.SetActive(false);
         }
 
-        // Fullscreen flash overlay (outside SafeArea so it covers edge-to-edge)
-        GameObject flashGo = new GameObject("ScreenFlash", typeof(RectTransform), typeof(Image));
-        flashGo.transform.SetParent(canvas.transform, false);
-        RectTransform fRt = flashGo.GetComponent<RectTransform>();
-        StretchFull(fRt);
-        flashOverlay = flashGo.GetComponent<Image>();
-        flashOverlay.color = new Color(1f, 1f, 1f, 0f);
-        flashOverlay.raycastTarget = false;
+        // Full-bleed modal dim backdrop outside SafeArea so notched phones dim edge-to-edge
+        GameObject dimGo = new GameObject("ModalDimBackdrop", typeof(RectTransform), typeof(Image));
+        dimGo.transform.SetParent(canvas.transform, false);
+        StretchFull(dimGo.GetComponent<RectTransform>());
+        modalDimBackdrop = dimGo.GetComponent<Image>();
+        modalDimBackdrop.color = new Color(0.02f, 0.06f, 0.16f, 0.48f);
+        modalDimBackdrop.raycastTarget = true;
+        dimGo.SetActive(false);
 
-        // SafeArea container
+        // SafeArea container for all interactive UI
         GameObject rootGo = new GameObject("LiquidGlassRoot", typeof(RectTransform));
         rootGo.transform.SetParent(canvas.transform, false);
         safeAreaRoot = rootGo.GetComponent<RectTransform>();
         StretchFull(safeAreaRoot);
+
+        // Fullscreen flash overlay above everything
+        GameObject flashGo = new GameObject("ScreenFlash", typeof(RectTransform), typeof(Image));
+        flashGo.transform.SetParent(canvas.transform, false);
+        StretchFull(flashGo.GetComponent<RectTransform>());
+        flashOverlay = flashGo.GetComponent<Image>();
+        flashOverlay.color = new Color(1f, 1f, 1f, 0f);
+        flashOverlay.raycastTarget = false;
     }
 
     private void BuildAllLayers()
@@ -172,12 +223,21 @@ public class LiquidGlassUI : MonoBehaviour
         titleLayer = CreateLayer("TitleLayer");
         pauseLayer = CreateLayer("PauseLayer");
         gameOverLayer = CreateLayer("GameOverLayer");
+        settingsLayer = CreateLayer("SettingsLayer");
 
         BuildTitleLayer();
         BuildReadyLayer();
         BuildHudLayer();
         BuildPauseLayer();
         BuildGameOverLayer();
+        BuildSettingsLayer();
+
+        titleLayer.gameObject.SetActive(false);
+        readyLayer.gameObject.SetActive(false);
+        hudLayer.gameObject.SetActive(false);
+        pauseLayer.gameObject.SetActive(false);
+        gameOverLayer.gameObject.SetActive(false);
+        settingsLayer.gameObject.SetActive(false);
     }
 
     private RectTransform CreateLayer(string name)
@@ -190,123 +250,140 @@ public class LiquidGlassUI : MonoBehaviour
     }
 
     // -------------------------------------------------------------------------
-    // 1. START / TITLE SCREEN (Bird stays heroically visible on left!)
+    // 1. START / TITLE MENU (Bird remains unobstructed on the left!)
     // -------------------------------------------------------------------------
     private void BuildTitleLayer()
     {
-        // Top-right sound button
-        RectTransform soundBtn = CreateGlassCircleButton(titleLayer, new Vector2(1f, 1f), new Vector2(-88f, -84f), 92f, ProceduralAssets.GetSoundIcon(false), out titleSoundIcon, () =>
+        // Top-right utility buttons: Sound, Settings, and Windows-only Quit
+        float rightX = -84f;
+        CreateGlassCircleButton(titleLayer, new Vector2(1f, 1f), new Vector2(rightX, -82f), 88f, ProceduralAssets.GetSoundIcon(false), PillTint, out titleSoundIcon, () =>
         {
             SoundManager.Instance?.ToggleMute();
             RefreshSoundIcons();
-        });
-        soundBtn.gameObject.name = "TitleSoundButton";
+            RefreshSettingsControls();
+        }).gameObject.name = "TitleSoundButton";
 
-        // Floating Hero Glass Card positioned right-of-center so Bird on left stays completely clear
-        RectTransform card = CreateGlassCard(titleLayer, new Vector2(0.66f, 0.50f), new Vector2(720f, 520f), CardTint);
+        rightX -= 108f;
+        CreateGlassCircleButton(titleLayer, new Vector2(1f, 1f), new Vector2(rightX, -82f), 88f, ProceduralAssets.GetGearIcon(), PillTint, out _, () =>
+        {
+            SoundManager.Instance?.PlayButton();
+            OpenSettings();
+        }).gameObject.name = "TitleSettingsButton";
 
-        // Top badge pill
-        RectTransform badge = CreateGlassPill(card, new Vector2(0.5f, 1f), new Vector2(0f, -54f), new Vector2(280f, 48f), new Color(0.28f, 0.78f, 1f, 0.30f));
-        CreateText(badge, "SKY EDITION", 24, FontStyle.Bold, AccentCyan, TextAnchor.MiddleCenter);
+        if (IsDesktopQuitSupported)
+        {
+            rightX -= 108f;
+            CreateGlassCircleButton(titleLayer, new Vector2(1f, 1f), new Vector2(rightX, -82f), 88f, ProceduralAssets.GetQuitIcon(), AccentCoral, out _, () =>
+            {
+                SoundManager.Instance?.PlayButton();
+                ScoreManager.instance?.QuitGame();
+            }).gameObject.name = "TitleQuitButton";
+        }
 
-        // Main Title
+        // Hero Liquid Glass Card positioned right-of-center so Bird on left stays crystal clear
+        RectTransform card = CreateGlassCard(titleLayer, new Vector2(0.65f, 0.50f), Vector2.zero, new Vector2(740f, 540f), CardTint, out titleCardFX);
+
+        // Top edition pill
+        RectTransform badge = CreateGlassPill(card, new Vector2(0.5f, 1f), new Vector2(0f, -54f), new Vector2(280f, 48f), new Color(0.24f, 0.76f, 1f, 0.30f));
+        CreateText(badge, "SKY EDITION", 23, FontStyle.Bold, AccentCyan, TextAnchor.MiddleCenter);
+
+        // Title
         Text title = CreateText(card, "FLAPPY FLY", 82, FontStyle.Bold, TextWhite, TextAnchor.MiddleCenter,
-            new Vector2(0.5f, 1f), new Vector2(0.5f, 1f), new Vector2(0f, -138f), new Vector2(640f, 110f));
-        AddSoftTextShadow(title, new Vector2(0f, -4f), new Color(0.02f, 0.08f, 0.22f, 0.55f));
+            new Vector2(0.5f, 1f), new Vector2(0.5f, 1f), new Vector2(0f, -138f), new Vector2(660f, 110f));
+        AddSoftTextShadow(title, new Vector2(0f, -4f), new Color(0.02f, 0.08f, 0.22f, 0.60f));
 
-        // Stats strip (Best + Medal + Flights)
-        RectTransform statsStrip = CreateRoundedBox(card, new Vector2(0.5f, 0.5f), new Vector2(0f, -8f), new Vector2(600f, 122f), InnerSlotTint);
+        // Stats strip (Medal + Best + Flights)
+        RectTransform statsStrip = CreateRoundedBox(card, new Vector2(0.5f, 0.5f), new Vector2(0f, 0f), new Vector2(620f, 124f), InnerSlotTint);
 
-        // Best column
         RectTransform medalGo = new GameObject("TitleMedal", typeof(RectTransform), typeof(Image)).GetComponent<RectTransform>();
         medalGo.SetParent(statsStrip, false);
         medalGo.anchorMin = medalGo.anchorMax = new Vector2(0f, 0.5f);
-        medalGo.anchoredPosition = new Vector2(76f, 0f);
+        medalGo.anchoredPosition = new Vector2(74f, 0f);
         medalGo.sizeDelta = new Vector2(76f, 76f);
         titleMedalIcon = medalGo.GetComponent<Image>();
         titleMedalIcon.preserveAspect = true;
+        titleMedalIcon.raycastTarget = false;
 
         CreateText(statsStrip, "BEST", 22, FontStyle.Bold, TextMuted, TextAnchor.MiddleLeft,
-            new Vector2(0f, 0.5f), new Vector2(0f, 0.5f), new Vector2(205f, 24f), new Vector2(140f, 34f));
+            new Vector2(0f, 0.5f), new Vector2(0f, 0.5f), new Vector2(204f, 24f), new Vector2(140f, 34f));
         titleBestValue = CreateText(statsStrip, "0", 48, FontStyle.Bold, TextWhite, TextAnchor.MiddleLeft,
-            new Vector2(0f, 0.5f), new Vector2(0f, 0.5f), new Vector2(205f, -18f), new Vector2(180f, 56f));
+            new Vector2(0f, 0.5f), new Vector2(0f, 0.5f), new Vector2(204f, -18f), new Vector2(180f, 56f));
 
-        // Subtle divider
         GameObject div = new GameObject("Divider", typeof(RectTransform), typeof(Image));
         div.transform.SetParent(statsStrip, false);
         RectTransform divRt = div.GetComponent<RectTransform>();
         divRt.anchorMin = divRt.anchorMax = new Vector2(0.58f, 0.5f);
-        divRt.sizeDelta = new Vector2(2f, 68f);
-        div.GetComponent<Image>().color = new Color(1f, 1f, 1f, 0.25f);
+        divRt.sizeDelta = new Vector2(2f, 70f);
+        Image divImg = div.GetComponent<Image>();
+        divImg.color = new Color(1f, 1f, 1f, 0.25f);
+        divImg.raycastTarget = false;
 
-        // Flights column
         CreateText(statsStrip, "FLIGHTS", 22, FontStyle.Bold, TextMuted, TextAnchor.MiddleCenter,
             new Vector2(0.79f, 0.5f), new Vector2(0.79f, 0.5f), new Vector2(0f, 24f), new Vector2(180f, 34f));
         titleFlightsValue = CreateText(statsStrip, "0", 46, FontStyle.Bold, AccentCyan, TextAnchor.MiddleCenter,
             new Vector2(0.79f, 0.5f), new Vector2(0.79f, 0.5f), new Vector2(0f, -18f), new Vector2(180f, 56f));
 
-        // Liquid Glass PLAY button
-        playButtonRect = CreateGlassButton(card, new Vector2(0.5f, 0f), new Vector2(0f, 108f), new Vector2(360f, 96f), "PLAY", AccentEmerald, 40, () =>
+        // Primary PLAY button
+        playButtonRect = CreateGlassButton(card, new Vector2(0.5f, 0f), new Vector2(0f, 114f), new Vector2(360f, 94f), "PLAY", AccentEmerald, 40, ProceduralAssets.GetPlayIcon(), () =>
         {
             SoundManager.Instance?.PlayButton();
             ScoreManager.instance?.StartGame();
         });
+        LiquidGlassButtonFX playFx = playButtonRect.GetComponent<LiquidGlassButtonFX>();
+        if (playFx != null) playFx.idlePulse = true;
 
-        // Subtle hint below button
-        CreateText(card, "Tap anywhere or press Space to fly", 22, FontStyle.Normal, TextMuted, TextAnchor.MiddleCenter,
-            new Vector2(0.5f, 0f), new Vector2(0.5f, 0f), new Vector2(0f, 34f), new Vector2(560f, 36f));
+        CreateText(card, "Tap, Click, or Press Space to Fly", 22, FontStyle.Normal, TextMuted, TextAnchor.MiddleCenter,
+            new Vector2(0.5f, 0f), new Vector2(0.5f, 0f), new Vector2(0f, 36f), new Vector2(580f, 36f));
     }
 
     // -------------------------------------------------------------------------
-    // 2. READY OVERLAY (Hover bob before first tap)
+    // 2. READY OVERLAY
     // -------------------------------------------------------------------------
     private void BuildReadyLayer()
     {
-        readyPillRect = CreateGlassPill(readyLayer, new Vector2(0.5f, 0.28f), Vector2.zero, new Vector2(460f, 88f), PillTint);
-        Text txt = CreateText(readyPillRect, "TAP TO FLY", 36, FontStyle.Bold, TextWhite, TextAnchor.MiddleCenter);
-        AddSoftTextShadow(txt, new Vector2(0f, -2f), new Color(0f, 0f, 0f, 0.4f));
+        RectTransform pill = CreateGlassPill(readyLayer, new Vector2(0.5f, 0.25f), Vector2.zero, new Vector2(460f, 90f), PillTint);
+        readyPillFX = pill.gameObject.AddComponent<CanvasGroup>().gameObject.AddComponent<LiquidGlassModalFX>();
+        Text txt = CreateText(pill, "TAP TO FLY", 36, FontStyle.Bold, TextWhite, TextAnchor.MiddleCenter);
+        AddSoftTextShadow(txt, new Vector2(0f, -2f), new Color(0f, 0f, 0f, 0.45f));
     }
 
     // -------------------------------------------------------------------------
-    // 3. IN-GAME HUD (Minimal, ultra-crisp, zero clutter)
+    // 3. IN-GAME HUD
     // -------------------------------------------------------------------------
     private void BuildHudLayer()
     {
-        // Top-center Score Glass Pill
-        scorePillRect = CreateGlassPill(hudLayer, new Vector2(0.5f, 1f), new Vector2(0f, -86f), new Vector2(210f, 118f), PillTint);
+        scorePillRect = CreateGlassPill(hudLayer, new Vector2(0.5f, 1f), new Vector2(0f, -86f), new Vector2(220f, 122f), PillTint);
         scoreHudText = CreateText(scorePillRect, "0", 68, FontStyle.Bold, TextWhite, TextAnchor.MiddleCenter,
-            new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f), new Vector2(0f, 10f), new Vector2(200f, 82f));
-        AddSoftTextShadow(scoreHudText, new Vector2(0f, -3f), new Color(0f, 0.08f, 0.2f, 0.5f));
+            new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f), new Vector2(0f, 12f), new Vector2(204f, 82f));
+        AddSoftTextShadow(scoreHudText, new Vector2(0f, -3f), new Color(0f, 0.08f, 0.2f, 0.55f));
 
         scoreBestSubText = CreateText(scorePillRect, "BEST 0", 20, FontStyle.Bold, TextMuted, TextAnchor.MiddleCenter,
-            new Vector2(0.5f, 0f), new Vector2(0.5f, 0f), new Vector2(0f, 22f), new Vector2(190f, 28f));
+            new Vector2(0.5f, 0f), new Vector2(0.5f, 0f), new Vector2(0f, 22f), new Vector2(200f, 28f));
 
         if (ScoreManager.instance != null)
         {
             ScoreManager.instance.scoreText = scoreHudText;
         }
 
-        // Top-left Sky Phase pill
-        RectTransform skyPill = CreateGlassPill(hudLayer, new Vector2(0f, 1f), new Vector2(146f, -76f), new Vector2(192f, 58f), PillTint);
+        RectTransform skyPill = CreateGlassPill(hudLayer, new Vector2(0f, 1f), new Vector2(146f, -76f), new Vector2(196f, 58f), PillTint);
         skyBadgeText = CreateText(skyPill, "MORNING", 24, FontStyle.Bold, AccentCyan, TextAnchor.MiddleCenter);
 
-        // Streak pill below sky badge (appears when flowing >= 3)
-        streakBadgeRect = CreateGlassPill(hudLayer, new Vector2(0f, 1f), new Vector2(146f, -146f), new Vector2(192f, 52f), new Color(1f, 0.72f, 0.16f, 0.42f));
+        streakBadgeRect = CreateGlassPill(hudLayer, new Vector2(0f, 1f), new Vector2(146f, -146f), new Vector2(196f, 52f), new Color(1f, 0.72f, 0.16f, 0.44f));
         streakBadgeText = CreateText(streakBadgeRect, "STREAK x3", 22, FontStyle.Bold, AccentGold, TextAnchor.MiddleCenter);
         streakBadgeRect.gameObject.SetActive(false);
 
-        // Top-right Pause & Sound circular glass buttons
-        CreateGlassCircleButton(hudLayer, new Vector2(1f, 1f), new Vector2(-88f, -84f), 90f, ProceduralAssets.GetPauseIcon(), out _, () =>
+        CreateGlassCircleButton(hudLayer, new Vector2(1f, 1f), new Vector2(-84f, -82f), 88f, ProceduralAssets.GetPauseIcon(), PillTint, out _, () =>
         {
             SoundManager.Instance?.PlayButton();
             ScoreManager.instance?.TogglePause();
-        });
+        }).gameObject.name = "HudPauseButton";
 
-        CreateGlassCircleButton(hudLayer, new Vector2(1f, 1f), new Vector2(-196f, -84f), 90f, ProceduralAssets.GetSoundIcon(false), out hudSoundIcon, () =>
+        CreateGlassCircleButton(hudLayer, new Vector2(1f, 1f), new Vector2(-192f, -82f), 88f, ProceduralAssets.GetSoundIcon(false), PillTint, out hudSoundIcon, () =>
         {
             SoundManager.Instance?.ToggleMute();
             RefreshSoundIcons();
-        });
+            RefreshSettingsControls();
+        }).gameObject.name = "HudSoundButton";
     }
 
     // -------------------------------------------------------------------------
@@ -314,58 +391,94 @@ public class LiquidGlassUI : MonoBehaviour
     // -------------------------------------------------------------------------
     private void BuildPauseLayer()
     {
-        Image dim = pauseLayer.gameObject.AddComponent<Image>();
-        dim.color = new Color(0.03f, 0.08f, 0.18f, 0.42f);
+        RectTransform card = CreateGlassCard(pauseLayer, new Vector2(0.5f, 0.5f), Vector2.zero, new Vector2(560f, 530f), CardTint, out pauseCardFX);
 
-        RectTransform card = CreateGlassCard(pauseLayer, new Vector2(0.5f, 0.5f), new Vector2(540f, 440f), CardTint);
-        Text heading = CreateText(card, "PAUSED", 60, FontStyle.Bold, TextWhite, TextAnchor.MiddleCenter,
-            new Vector2(0.5f, 1f), new Vector2(0.5f, 1f), new Vector2(0f, -86f), new Vector2(460f, 80f));
+        Text heading = CreateText(card, "PAUSED", 58, FontStyle.Bold, TextWhite, TextAnchor.MiddleCenter,
+            new Vector2(0.5f, 1f), new Vector2(0.5f, 1f), new Vector2(0f, -72f), new Vector2(460f, 76f));
         AddSoftTextShadow(heading, new Vector2(0f, -3f), new Color(0f, 0f, 0f, 0.45f));
 
-        CreateGlassButton(card, new Vector2(0.5f, 0.5f), new Vector2(0f, 20f), new Vector2(360f, 86f), "RESUME", AccentBlue, 34, () =>
+        CreateGlassButton(card, new Vector2(0.5f, 0.5f), new Vector2(0f, 88f), new Vector2(380f, 82f), "RESUME", AccentBlue, 32, ProceduralAssets.GetPlayIcon(), () =>
         {
             SoundManager.Instance?.PlayButton();
             ScoreManager.instance?.ResumeGame();
         });
 
-        CreateGlassButton(card, new Vector2(0.5f, 0.5f), new Vector2(0f, -82f), new Vector2(360f, 78f), "RESTART", new Color(1f, 1f, 1f, 0.22f), 30, () =>
+        CreateGlassButton(card, new Vector2(0.5f, 0.5f), new Vector2(0f, -6f), new Vector2(380f, 76f), "RESTART", GlassSecondaryTint, 29, ProceduralAssets.GetRestartIcon(), () =>
         {
             SoundManager.Instance?.PlayButton();
             ScoreManager.instance?.RestartGame();
         });
 
-        CreateGlassCircleButton(card, new Vector2(0.5f, 0f), new Vector2(0f, 54f), 74f, ProceduralAssets.GetSoundIcon(false), out pauseSoundIcon, () =>
+        CreateGlassButton(card, new Vector2(0.5f, 0.5f), new Vector2(0f, -98f), new Vector2(380f, 76f), "MAIN MENU", GlassSecondaryTint, 28, ProceduralAssets.GetHomeIcon(), () =>
+        {
+            SoundManager.Instance?.PlayButton();
+            ScoreManager.instance?.GoToTitle();
+        });
+
+        // Bottom utility icon row: Sound, Settings, and Windows-only Quit
+        float iconSpacing = IsDesktopQuitSupported ? 106f : 56f;
+        float startX = IsDesktopQuitSupported ? -iconSpacing : -iconSpacing;
+
+        CreateGlassCircleButton(card, new Vector2(0.5f, 0f), new Vector2(startX, 58f), 78f, ProceduralAssets.GetSoundIcon(false), GlassSecondaryTint, out pauseSoundIcon, () =>
         {
             SoundManager.Instance?.ToggleMute();
             RefreshSoundIcons();
-        });
+            RefreshSettingsControls();
+        }).gameObject.name = "PauseSoundButton";
+
+        CreateGlassCircleButton(card, new Vector2(0.5f, 0f), new Vector2(IsDesktopQuitSupported ? 0f : iconSpacing, 58f), 78f, ProceduralAssets.GetGearIcon(), GlassSecondaryTint, out _, () =>
+        {
+            SoundManager.Instance?.PlayButton();
+            OpenSettings();
+        }).gameObject.name = "PauseSettingsButton";
+
+        if (IsDesktopQuitSupported)
+        {
+            CreateGlassCircleButton(card, new Vector2(0.5f, 0f), new Vector2(iconSpacing, 58f), 78f, ProceduralAssets.GetQuitIcon(), AccentCoral, out _, () =>
+            {
+                SoundManager.Instance?.PlayButton();
+                ScoreManager.instance?.QuitGame();
+            }).gameObject.name = "PauseQuitButton";
+        }
     }
 
     // -------------------------------------------------------------------------
-    // 5. GAME OVER RETENTION CARD (Zero clipping on ANY mobile ratio!)
+    // 5. GAME OVER RETENTION CARD
     // -------------------------------------------------------------------------
     private void BuildGameOverLayer()
     {
-        Image dim = gameOverLayer.gameObject.AddComponent<Image>();
-        dim.color = new Color(0.03f, 0.08f, 0.18f, 0.46f);
+        gameOverCardRect = CreateGlassCard(gameOverLayer, new Vector2(0.5f, 0.5f), Vector2.zero, new Vector2(840f, 595f), CardTint, out gameOverCardFX);
 
-        gameOverCardRect = CreateGlassCard(gameOverLayer, new Vector2(0.5f, 0.5f), new Vector2(820f, 590f), CardTint);
-
-        // Header
-        goHeaderText = CreateText(gameOverCardRect, "GAME OVER", 64, FontStyle.Bold, TextWhite, TextAnchor.MiddleCenter,
-            new Vector2(0.5f, 1f), new Vector2(0.5f, 1f), new Vector2(0f, -74f), new Vector2(680f, 86f));
+        goHeaderText = CreateText(gameOverCardRect, "GAME OVER", 62, FontStyle.Bold, TextWhite, TextAnchor.MiddleCenter,
+            new Vector2(0.5f, 1f), new Vector2(0.5f, 1f), new Vector2(0f, -68f), new Vector2(680f, 82f));
         AddSoftTextShadow(goHeaderText, new Vector2(0f, -4f), new Color(0f, 0.08f, 0.2f, 0.55f));
 
-        // NEW BEST glowing pill badge
-        RectTransform nbRect = CreateGlassPill(gameOverCardRect, new Vector2(0.5f, 1f), new Vector2(0f, -138f), new Vector2(230f, 44f), new Color(1f, 0.78f, 0.14f, 0.85f));
-        CreateText(nbRect, "NEW BEST!", 22, FontStyle.Bold, new Color(0.18f, 0.10f, 0.02f, 1f), TextAnchor.MiddleCenter);
-        newBestBanner = nbRect.gameObject;
-        newBestBanner.SetActive(false);
+        // Top-right sound button (plus Quit on Windows)
+        CreateGlassCircleButton(gameOverCardRect, new Vector2(1f, 1f), new Vector2(-56f, -56f), 68f, ProceduralAssets.GetSoundIcon(false), GlassSecondaryTint, out goSoundIcon, () =>
+        {
+            SoundManager.Instance?.ToggleMute();
+            RefreshSoundIcons();
+            RefreshSettingsControls();
+        }).gameObject.name = "GameOverSoundButton";
 
-        // 3-column inner glass metrics row (MEDAL | SCORE | BEST)
-        RectTransform row = CreateRoundedBox(gameOverCardRect, new Vector2(0.5f, 0.5f), new Vector2(0f, 22f), new Vector2(710f, 186f), InnerSlotTint);
+        if (IsDesktopQuitSupported)
+        {
+            CreateGlassCircleButton(gameOverCardRect, new Vector2(0f, 1f), new Vector2(56f, -56f), 68f, ProceduralAssets.GetQuitIcon(), AccentCoral, out _, () =>
+            {
+                SoundManager.Instance?.PlayButton();
+                ScoreManager.instance?.QuitGame();
+            }).gameObject.name = "GameOverQuitButton";
+        }
 
-        // Medal column
+        // NEW BEST glowing badge with its own spring animator
+        RectTransform nbRect = CreateGlassPill(gameOverCardRect, new Vector2(0.5f, 1f), new Vector2(0f, -132f), new Vector2(236f, 44f), new Color(1f, 0.78f, 0.14f, 0.90f));
+        newBestBadgeFX = nbRect.gameObject.AddComponent<CanvasGroup>().gameObject.AddComponent<LiquidGlassModalFX>();
+        CreateText(nbRect, "NEW BEST!", 22, FontStyle.Bold, new Color(0.16f, 0.09f, 0.02f, 1f), TextAnchor.MiddleCenter);
+        nbRect.gameObject.SetActive(false);
+
+        // 3-column inner glass metrics slot (MEDAL | SCORE | BEST)
+        RectTransform row = CreateRoundedBox(gameOverCardRect, new Vector2(0.5f, 0.5f), new Vector2(0f, 22f), new Vector2(730f, 184f), InnerSlotTint);
+
         CreateText(row, "MEDAL", 22, FontStyle.Bold, TextMuted, TextAnchor.MiddleCenter,
             new Vector2(0.18f, 1f), new Vector2(0.18f, 1f), new Vector2(0f, -30f), new Vector2(180f, 32f));
         RectTransform medalSlot = new GameObject("GoMedal", typeof(RectTransform), typeof(Image)).GetComponent<RectTransform>();
@@ -375,26 +488,25 @@ public class LiquidGlassUI : MonoBehaviour
         medalSlot.sizeDelta = new Vector2(92f, 92f);
         goMedalIcon = medalSlot.GetComponent<Image>();
         goMedalIcon.preserveAspect = true;
+        goMedalIcon.raycastTarget = false;
         goMedalLabel = CreateText(row, "NONE", 20, FontStyle.Bold, TextMuted, TextAnchor.MiddleCenter,
             new Vector2(0.18f, 0f), new Vector2(0.18f, 0f), new Vector2(0f, 24f), new Vector2(180f, 30f));
 
-        // Score column
         CreateText(row, "SCORE", 22, FontStyle.Bold, TextMuted, TextAnchor.MiddleCenter,
             new Vector2(0.52f, 1f), new Vector2(0.52f, 1f), new Vector2(0f, -30f), new Vector2(180f, 32f));
         goScoreText = CreateText(row, "0", 72, FontStyle.Bold, TextWhite, TextAnchor.MiddleCenter,
             new Vector2(0.52f, 0.5f), new Vector2(0.52f, 0.5f), new Vector2(0f, -14f), new Vector2(210f, 94f));
 
-        // Best column
         CreateText(row, "BEST", 22, FontStyle.Bold, TextMuted, TextAnchor.MiddleCenter,
             new Vector2(0.83f, 1f), new Vector2(0.83f, 1f), new Vector2(0f, -30f), new Vector2(180f, 32f));
         goBestText = CreateText(row, "0", 66, FontStyle.Bold, AccentGold, TextAnchor.MiddleCenter,
             new Vector2(0.83f, 0.5f), new Vector2(0.83f, 0.5f), new Vector2(0f, -14f), new Vector2(210f, 90f));
 
-        // Next milestone progress bar (player retention hook!)
-        goProgressLabel = CreateText(gameOverCardRect, "5 pipes to BRONZE medal", 24, FontStyle.Bold, TextWhite, TextAnchor.MiddleCenter,
-            new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f), new Vector2(0f, -100f), new Vector2(680f, 36f));
+        // Next milestone progress bar
+        goProgressLabel = CreateText(gameOverCardRect, "5 pipes to BRONZE medal", 23, FontStyle.Bold, TextWhite, TextAnchor.MiddleCenter,
+            new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f), new Vector2(0f, -98f), new Vector2(680f, 36f));
 
-        RectTransform barBg = CreateRoundedBox(gameOverCardRect, new Vector2(0.5f, 0.5f), new Vector2(0f, -138f), new Vector2(620f, 22f), new Color(1f, 1f, 1f, 0.16f));
+        RectTransform barBg = CreateRoundedBox(gameOverCardRect, new Vector2(0.5f, 0.5f), new Vector2(0f, -136f), new Vector2(630f, 22f), new Color(1f, 1f, 1f, 0.16f));
         GameObject fillGo = new GameObject("Fill", typeof(RectTransform), typeof(Image));
         fillGo.transform.SetParent(barBg, false);
         RectTransform fillRt = fillGo.GetComponent<RectTransform>();
@@ -408,19 +520,19 @@ public class LiquidGlassUI : MonoBehaviour
         goProgressFill.fillMethod = Image.FillMethod.Horizontal;
         goProgressFill.color = AccentCyan;
         goProgressFill.fillAmount = 0f;
+        goProgressFill.raycastTarget = false;
 
-        // Lifetime mini stats line
         goStatsText = CreateText(gameOverCardRect, "FLIGHTS: 0   •   TOTAL PIPES: 0", 21, FontStyle.Bold, TextMuted, TextAnchor.MiddleCenter,
             new Vector2(0.5f, 0f), new Vector2(0.5f, 0f), new Vector2(0f, 134f), new Vector2(680f, 32f));
 
-        // Action buttons: PLAY AGAIN (primary) + MENU (secondary)
-        CreateGlassButton(gameOverCardRect, new Vector2(0.5f, 0f), new Vector2(-115f, 68f), new Vector2(360f, 86f), "PLAY AGAIN", AccentEmerald, 34, () =>
+        // Action buttons: PLAY AGAIN + MAIN MENU
+        CreateGlassButton(gameOverCardRect, new Vector2(0.5f, 0f), new Vector2(-128f, 68f), new Vector2(360f, 84f), "PLAY AGAIN", AccentEmerald, 32, ProceduralAssets.GetRestartIcon(), () =>
         {
             SoundManager.Instance?.PlayButton();
             ScoreManager.instance?.RestartGame();
         });
 
-        CreateGlassButton(gameOverCardRect, new Vector2(0.5f, 0f), new Vector2(215f, 68f), new Vector2(230f, 86f), "MENU", new Color(1f, 1f, 1f, 0.22f), 28, () =>
+        CreateGlassButton(gameOverCardRect, new Vector2(0.5f, 0f), new Vector2(204f, 68f), new Vector2(260f, 84f), "MENU", GlassSecondaryTint, 28, ProceduralAssets.GetHomeIcon(), () =>
         {
             SoundManager.Instance?.PlayButton();
             ScoreManager.instance?.GoToTitle();
@@ -428,37 +540,341 @@ public class LiquidGlassUI : MonoBehaviour
     }
 
     // -------------------------------------------------------------------------
-    // PUBLIC STATE API
+    // 6. SETTINGS / AUDIO MODAL (Liquid Glass)
+    // -------------------------------------------------------------------------
+    private void BuildSettingsLayer()
+    {
+        float cardH = IsDesktopQuitSupported ? 600f : 520f;
+        RectTransform card = CreateGlassCard(settingsLayer, new Vector2(0.5f, 0.5f), Vector2.zero, new Vector2(730f, cardH), CardTint, out settingsCardFX);
+
+        Text heading = CreateText(card, "SETTINGS", 52, FontStyle.Bold, TextWhite, TextAnchor.MiddleCenter,
+            new Vector2(0.5f, 1f), new Vector2(0.5f, 1f), new Vector2(0f, -62f), new Vector2(460f, 70f));
+        AddSoftTextShadow(heading, new Vector2(0f, -3f), new Color(0f, 0f, 0f, 0.45f));
+
+        CreateGlassCircleButton(card, new Vector2(1f, 1f), new Vector2(-56f, -56f), 68f, ProceduralAssets.GetCloseIcon(), GlassSecondaryTint, out _, () =>
+        {
+            SoundManager.Instance?.PlayButton();
+            CloseSettings();
+        }).gameObject.name = "SettingsCloseButton";
+
+        float yCursor = cardH * 0.5f - 154f;
+
+        // Row 1: Sound Volume & Mute Toggle
+        RectTransform audioRow = CreateRoundedBox(card, new Vector2(0.5f, 0.5f), new Vector2(0f, yCursor), new Vector2(630f, 102f), InnerSlotTint);
+
+        RectTransform muteBtn = CreateGlassButton(audioRow, new Vector2(0f, 0.5f), new Vector2(108f, 0f), new Vector2(180f, 64f), "SOUND", GlassSecondaryTint, 24, ProceduralAssets.GetSoundIcon(false), () =>
+        {
+            SoundManager.Instance?.ToggleMute();
+            RefreshSoundIcons();
+            RefreshSettingsControls();
+        });
+        settingsSoundIcon = muteBtn.Find("BtnIcon")?.GetComponent<Image>();
+        settingsMuteLabel = muteBtn.Find("Text")?.GetComponent<Text>();
+
+        CreateText(audioRow, "VOLUME", 20, FontStyle.Bold, TextMuted, TextAnchor.MiddleLeft,
+            new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f), new Vector2(-12f, 24f), new Vector2(150f, 28f));
+        volumeValueText = CreateText(audioRow, "100%", 20, FontStyle.Bold, AccentCyan, TextAnchor.MiddleRight,
+            new Vector2(1f, 0.5f), new Vector2(1f, 0.5f), new Vector2(-46f, 24f), new Vector2(100f, 28f));
+
+        volumeSlider = CreateGlassSlider(audioRow, new Vector2(0.5f, 0.5f), new Vector2(92f, -14f), new Vector2(360f, 34f), val =>
+        {
+            SoundManager.Instance?.SetVolume(val);
+            RefreshSoundIcons();
+            RefreshSettingsControls();
+        });
+
+        yCursor -= 108f;
+
+        // Row 2: Screen Shake & FX toggle
+        RectTransform shakeRow = CreateRoundedBox(card, new Vector2(0.5f, 0.5f), new Vector2(0f, yCursor), new Vector2(630f, 84f), InnerSlotTint);
+        CreateText(shakeRow, "CAMERA SHAKE & FX", 24, FontStyle.Bold, TextWhite, TextAnchor.MiddleLeft,
+            new Vector2(0f, 0.5f), new Vector2(0f, 0.5f), new Vector2(190f, 0f), new Vector2(320f, 44f));
+
+        RectTransform shakeBtn = CreateGlassButton(shakeRow, new Vector2(1f, 0.5f), new Vector2(-106f, 0f), new Vector2(168f, 56f), "ON", AccentBlue, 23, ProceduralAssets.GetCheckIcon(), () =>
+        {
+            if (JuiceFX.Instance != null)
+            {
+                JuiceFX.Instance.SetScreenShakeEnabled(!JuiceFX.Instance.ScreenShakeEnabled);
+            }
+            SoundManager.Instance?.PlayButton();
+            RefreshSettingsControls();
+        });
+        settingsShakeCheck = shakeBtn.Find("BtnIcon")?.GetComponent<Image>();
+        settingsShakeLabel = shakeBtn.Find("Text")?.GetComponent<Text>();
+
+        yCursor -= 96f;
+
+        // Row 3 (Windows only): Fullscreen / Windowed & Resolution selector
+        if (IsDesktopQuitSupported)
+        {
+            RectTransform displayRow = CreateRoundedBox(card, new Vector2(0.5f, 0.5f), new Vector2(0f, yCursor), new Vector2(630f, 84f), InnerSlotTint);
+            CreateText(displayRow, "DISPLAY", 24, FontStyle.Bold, TextWhite, TextAnchor.MiddleLeft,
+                new Vector2(0f, 0.5f), new Vector2(0f, 0.5f), new Vector2(115f, 0f), new Vector2(170f, 44f));
+
+            RectTransform modeBtn = CreateGlassButton(displayRow, new Vector2(0.5f, 0.5f), new Vector2(-2f, 0f), new Vector2(194f, 56f), "FULLSCREEN", GlassSecondaryTint, 21, null, () =>
+            {
+                SoundManager.Instance?.PlayButton();
+                bool nextFullscreen = !Screen.fullScreen;
+                var res = DesktopResolutions[desktopResIndex];
+                ResponsiveWorld.Instance?.SetDisplayMode(nextFullscreen, res.w, res.h);
+                RefreshSettingsControls();
+            });
+            settingsDisplayModeLabel = modeBtn.Find("Text")?.GetComponent<Text>();
+
+            RectTransform resBtn = CreateGlassButton(displayRow, new Vector2(1f, 0.5f), new Vector2(-112f, 0f), new Vector2(190f, 56f), "1920x1080", GlassSecondaryTint, 21, null, () =>
+            {
+                SoundManager.Instance?.PlayButton();
+                desktopResIndex = (desktopResIndex + 1) % DesktopResolutions.Length;
+                var res = DesktopResolutions[desktopResIndex];
+                ResponsiveWorld.Instance?.SetDisplayMode(Screen.fullScreen, res.w, res.h);
+                RefreshSettingsControls();
+            });
+            settingsResLabel = resBtn.Find("Text")?.GetComponent<Text>();
+
+            yCursor -= 90f;
+        }
+
+        // Controls guide strip
+        string controlsHint = IsDesktopQuitSupported
+            ? "Click / Space / Up Arrow: Flap   •   Esc: Pause"
+            : "Tap anywhere to Flap   •   Landscape Auto-Rotation";
+        CreateText(card, controlsHint, 20, FontStyle.Bold, TextMuted, TextAnchor.MiddleCenter,
+            new Vector2(0.5f, 0f), new Vector2(0.5f, 0f), new Vector2(0f, 134f), new Vector2(640f, 34f));
+
+        // Bottom row: Reset Stats + DONE
+        RectTransform resetBtn = CreateGlassButton(card, new Vector2(0.5f, 0f), new Vector2(-148f, 66f), new Vector2(260f, 76f), "RESET STATS", AccentCoral, 24, null, () =>
+        {
+            SoundManager.Instance?.PlayButton();
+            if (!resetStatsArmed)
+            {
+                resetStatsArmed = true;
+                if (resetStatsBtnLabel != null) resetStatsBtnLabel.text = "CONFIRM RESET?";
+            }
+            else
+            {
+                resetStatsArmed = false;
+                ScoreManager.instance?.ResetAllProgress();
+                if (resetStatsBtnLabel != null) resetStatsBtnLabel.text = "STATS CLEARED";
+            }
+        });
+        resetStatsBtnLabel = resetBtn.Find("Text")?.GetComponent<Text>();
+
+        CreateGlassButton(card, new Vector2(0.5f, 0f), new Vector2(158f, 66f), new Vector2(260f, 76f), "DONE", AccentEmerald, 30, ProceduralAssets.GetCheckIcon(), () =>
+        {
+            SoundManager.Instance?.PlayButton();
+            CloseSettings();
+        });
+    }
+
+    // -------------------------------------------------------------------------
+    // PUBLIC STATE & MODAL API
     // -------------------------------------------------------------------------
     public void ApplyState(ScoreManager.GameState state)
     {
-        titleLayer.gameObject.SetActive(state == ScoreManager.GameState.Title);
-        readyLayer.gameObject.SetActive(state == ScoreManager.GameState.Ready);
-        hudLayer.gameObject.SetActive(state == ScoreManager.GameState.Ready || state == ScoreManager.GameState.Playing);
-        pauseLayer.gameObject.SetActive(state == ScoreManager.GameState.Paused);
-        gameOverLayer.gameObject.SetActive(state == ScoreManager.GameState.GameOver);
+        currentState = state;
+        CloseSettings(true);
 
+        bool showTitle = state == ScoreManager.GameState.Title;
+        bool showReady = state == ScoreManager.GameState.Ready;
+        bool showHud = state == ScoreManager.GameState.Ready || state == ScoreManager.GameState.Playing;
+        bool showPause = state == ScoreManager.GameState.Paused;
+        bool showGameOver = state == ScoreManager.GameState.GameOver;
+
+        // Title
+        if (showTitle)
+        {
+            titleLayer.gameObject.SetActive(true);
+            titleCardFX?.Show();
+            if (ScoreManager.instance != null)
+            {
+                int best = ScoreManager.instance.HighScore;
+                titleBestValue.text = best.ToString();
+                titleFlightsValue.text = ScoreManager.instance.GamesPlayed.ToString();
+                titleMedalIcon.sprite = ProceduralAssets.GetMedalSprite(ScoreManager.GetMedalTier(best));
+            }
+        }
+        else if (titleLayer.gameObject.activeSelf)
+        {
+            titleCardFX?.Hide(() =>
+            {
+                if (currentState != ScoreManager.GameState.Title)
+                {
+                    titleLayer.gameObject.SetActive(false);
+                }
+            });
+        }
+
+        // Ready
+        if (showReady)
+        {
+            readyLayer.gameObject.SetActive(true);
+            readyPillFX?.Show();
+        }
+        else if (readyLayer.gameObject.activeSelf)
+        {
+            readyPillFX?.Hide(() =>
+            {
+                if (currentState != ScoreManager.GameState.Ready)
+                {
+                    readyLayer.gameObject.SetActive(false);
+                }
+            });
+        }
+
+        // HUD
+        hudLayer.gameObject.SetActive(showHud);
+        if (showHud)
+        {
+            UpdateScoreDisplay(
+                ScoreManager.instance != null ? ScoreManager.instance.Score : 0,
+                ScoreManager.instance != null ? ScoreManager.instance.HighScore : 0,
+                ScoreManager.instance != null ? ScoreManager.instance.CurrentStreak : 0,
+                false);
+        }
+
+        // Pause
+        if (showPause)
+        {
+            pauseLayer.gameObject.SetActive(true);
+            pauseCardFX?.Show();
+        }
+        else if (pauseLayer.gameObject.activeSelf)
+        {
+            pauseCardFX?.Hide(() =>
+            {
+                if (currentState != ScoreManager.GameState.Paused && !IsSettingsOpen)
+                {
+                    pauseLayer.gameObject.SetActive(false);
+                }
+            });
+        }
+
+        // Game Over
+        if (showGameOver)
+        {
+            gameOverLayer.gameObject.SetActive(true);
+            gameOverCardFX?.Show();
+            if (ScoreManager.instance != null)
+            {
+                ShowGameOverSummary(ScoreManager.instance);
+            }
+        }
+        else if (gameOverLayer.gameObject.activeSelf)
+        {
+            newBestBadgeFX?.Hide(null, true);
+            gameOverCardFX?.Hide(() =>
+            {
+                if (currentState != ScoreManager.GameState.GameOver)
+                {
+                    gameOverLayer.gameObject.SetActive(false);
+                }
+            });
+        }
+
+        UpdateBackdropVisibility();
         RefreshSoundIcons();
+    }
 
-        if (state == ScoreManager.GameState.Title && ScoreManager.instance != null)
+    public void OpenSettings()
+    {
+        IsSettingsOpen = true;
+        resetStatsArmed = false;
+        if (resetStatsBtnLabel != null) resetStatsBtnLabel.text = "RESET STATS";
+        RefreshSettingsControls();
+        settingsLayer.gameObject.SetActive(true);
+        settingsCardFX?.Show();
+        UpdateBackdropVisibility();
+    }
+
+    public void CloseSettings(bool immediate = false)
+    {
+        IsSettingsOpen = false;
+        resetStatsArmed = false;
+        if (settingsCardFX != null)
         {
-            int best = ScoreManager.instance.HighScore;
-            titleBestValue.text = best.ToString();
+            settingsCardFX.Hide(() =>
+            {
+                if (!IsSettingsOpen)
+                {
+                    settingsLayer.gameObject.SetActive(false);
+                }
+            }, immediate);
+        }
+        else if (settingsLayer != null)
+        {
+            settingsLayer.gameObject.SetActive(false);
+        }
+        UpdateBackdropVisibility();
+    }
+
+    private void UpdateBackdropVisibility()
+    {
+        if (modalDimBackdrop == null) return;
+        bool needBackdrop = IsSettingsOpen ||
+                            currentState == ScoreManager.GameState.Paused ||
+                            currentState == ScoreManager.GameState.GameOver;
+        modalDimBackdrop.gameObject.SetActive(needBackdrop);
+    }
+
+    public void ResetTransientUI()
+    {
+        if (countUpRoutine != null)
+        {
+            StopCoroutine(countUpRoutine);
+            countUpRoutine = null;
+        }
+        if (popupLayer != null)
+        {
+            for (int i = popupLayer.childCount - 1; i >= 0; i--)
+            {
+                GameObject child = popupLayer.GetChild(i).gameObject;
+                child.SetActive(false);
+                Destroy(child);
+            }
+        }
+        flashAlpha = 0f;
+        if (flashOverlay != null)
+        {
+            flashOverlay.color = new Color(1f, 1f, 1f, 0f);
+        }
+        scorePopScale = 1f;
+        if (scorePillRect != null) scorePillRect.localScale = Vector3.one;
+        CloseSettings(true);
+    }
+
+    public void RefreshStatsAndSettings()
+    {
+        if (ScoreManager.instance != null)
+        {
+            titleBestValue.text = ScoreManager.instance.HighScore.ToString();
             titleFlightsValue.text = ScoreManager.instance.GamesPlayed.ToString();
-            titleMedalIcon.sprite = ProceduralAssets.GetMedalSprite(ScoreManager.GetMedalTier(best));
+            titleMedalIcon.sprite = ProceduralAssets.GetMedalSprite(ScoreManager.GetMedalTier(ScoreManager.instance.HighScore));
         }
+        RefreshSettingsControls();
+    }
 
-        if (state == ScoreManager.GameState.Ready || state == ScoreManager.GameState.Playing)
+    private void RefreshSettingsControls()
+    {
+        bool muted = SoundManager.Instance != null && SoundManager.Instance.IsMuted;
+        float vol = SoundManager.Instance != null ? SoundManager.Instance.MasterVolume : 1f;
+
+        if (volumeSlider != null) volumeSlider.SetValueWithoutNotify(vol);
+        if (volumeValueText != null) volumeValueText.text = muted ? "MUTED" : $"{Mathf.RoundToInt(vol * 100f)}%";
+        if (settingsSoundIcon != null) settingsSoundIcon.sprite = ProceduralAssets.GetSoundIcon(muted);
+        if (settingsMuteLabel != null) settingsMuteLabel.text = muted ? "MUTED" : "ON";
+
+        bool shakeOn = JuiceFX.Instance == null || JuiceFX.Instance.ScreenShakeEnabled;
+        if (settingsShakeLabel != null) settingsShakeLabel.text = shakeOn ? "ON" : "OFF";
+        if (settingsShakeCheck != null) settingsShakeCheck.enabled = shakeOn;
+
+        if (settingsDisplayModeLabel != null)
         {
-            UpdateScoreDisplay(ScoreManager.instance != null ? ScoreManager.instance.Score : 0,
-                               ScoreManager.instance != null ? ScoreManager.instance.HighScore : 0,
-                               ScoreManager.instance != null ? ScoreManager.instance.CurrentStreak : 0,
-                               false);
+            settingsDisplayModeLabel.text = Screen.fullScreen ? "FULLSCREEN" : "WINDOWED";
         }
-
-        if (state == ScoreManager.GameState.GameOver && ScoreManager.instance != null)
+        if (settingsResLabel != null)
         {
-            ShowGameOverSummary(ScoreManager.instance);
+            var res = DesktopResolutions[desktopResIndex];
+            settingsResLabel.text = $"{res.w}x{res.h}";
         }
     }
 
@@ -497,7 +913,7 @@ public class LiquidGlassUI : MonoBehaviour
         RectTransform rt = new GameObject("Popup", typeof(RectTransform), typeof(Text)).GetComponent<RectTransform>();
         rt.SetParent(popupLayer, false);
         rt.anchoredPosition = startPos;
-        rt.sizeDelta = new Vector2(420f, 80f);
+        rt.sizeDelta = new Vector2(440f, 84f);
         Text t = rt.GetComponent<Text>();
         t.font = uiFont;
         t.text = message;
@@ -506,7 +922,8 @@ public class LiquidGlassUI : MonoBehaviour
         t.alignment = TextAnchor.MiddleCenter;
         t.color = color;
         t.raycastTarget = false;
-        AddSoftTextShadow(t, new Vector2(0f, -2f), new Color(0f, 0f, 0f, 0.5f));
+        t.horizontalOverflow = HorizontalWrapMode.Overflow;
+        AddSoftTextShadow(t, new Vector2(0f, -2f), new Color(0f, 0f, 0f, 0.55f));
 
         float elapsed = 0f;
         const float duration = 0.85f;
@@ -539,14 +956,21 @@ public class LiquidGlassUI : MonoBehaviour
 
         goHeaderText.text = sm.IsNewBest ? "AMAZING RUN!" : "GAME OVER";
         goHeaderText.color = sm.IsNewBest ? AccentGold : TextWhite;
-        newBestBanner.SetActive(sm.IsNewBest);
+
+        if (sm.IsNewBest)
+        {
+            newBestBadgeFX?.Show();
+        }
+        else
+        {
+            newBestBadgeFX?.Hide(null, true);
+        }
 
         goBestText.text = best.ToString();
         goMedalIcon.sprite = ProceduralAssets.GetMedalSprite(medalTier);
         goMedalLabel.text = ScoreManager.GetMedalName(medalTier);
         goMedalLabel.color = medalTier > 0 ? AccentGold : TextMuted;
 
-        // Retention milestone progress bar
         int targetScore;
         string goalLabel;
         if (medalTier == 0) { targetScore = 5; goalLabel = $"{Mathf.Max(0, 5 - finalScore)} more to BRONZE medal"; }
@@ -562,24 +986,21 @@ public class LiquidGlassUI : MonoBehaviour
         goStatsText.text = $"FLIGHTS: {sm.GamesPlayed}   •   TOTAL PIPES: {sm.TotalPipesCleared}";
 
         if (countUpRoutine != null) StopCoroutine(countUpRoutine);
-        countUpRoutine = StartCoroutine(AnimateGameOverEntry(finalScore));
+        countUpRoutine = StartCoroutine(AnimateGameOverScoreCount(finalScore));
     }
 
-    private IEnumerator AnimateGameOverEntry(int targetScore)
+    private IEnumerator AnimateGameOverScoreCount(int targetScore)
     {
         float elapsed = 0f;
-        const float popDur = 0.28f;
-        while (elapsed < popDur)
+        const float countDur = 0.34f;
+        while (elapsed < countDur)
         {
             elapsed += Time.unscaledDeltaTime;
-            float u = Mathf.Clamp01(elapsed / popDur);
+            float u = Mathf.Clamp01(elapsed / countDur);
             float ease = 1f - Mathf.Pow(1f - u, 3f);
-            gameOverCardRect.localScale = Vector3.one * Mathf.Lerp(0.84f, 1f, ease);
-            int shown = Mathf.RoundToInt(Mathf.Lerp(0f, targetScore, ease));
-            goScoreText.text = shown.ToString();
+            goScoreText.text = Mathf.RoundToInt(Mathf.Lerp(0f, targetScore, ease)).ToString();
             yield return null;
         }
-        gameOverCardRect.localScale = Vector3.one;
         goScoreText.text = targetScore.ToString();
     }
 
@@ -590,6 +1011,8 @@ public class LiquidGlassUI : MonoBehaviour
         if (hudSoundIcon != null) hudSoundIcon.sprite = sp;
         if (titleSoundIcon != null) titleSoundIcon.sprite = sp;
         if (pauseSoundIcon != null) pauseSoundIcon.sprite = sp;
+        if (goSoundIcon != null) goSoundIcon.sprite = sp;
+        if (settingsSoundIcon != null) settingsSoundIcon.sprite = sp;
     }
 
     private void Update()
@@ -601,31 +1024,17 @@ public class LiquidGlassUI : MonoBehaviour
 
         float dt = Time.unscaledDeltaTime;
 
-        // Smooth score pill bounce back
         if (scorePillRect != null)
         {
             scorePopScale = Mathf.Lerp(scorePopScale, 1f, Mathf.Min(1f, dt * 11f));
             scorePillRect.localScale = Vector3.one * scorePopScale;
         }
 
-        // Gentle breathing pulse on Play button and Ready pill
-        float pulse = 1f + Mathf.Sin(Time.unscaledTime * 3.8f) * 0.032f;
-        if (playButtonRect != null && titleLayer.gameObject.activeSelf)
-        {
-            playButtonRect.localScale = Vector3.one * pulse;
-        }
-        if (readyPillRect != null && readyLayer.gameObject.activeSelf)
-        {
-            readyPillRect.localScale = Vector3.one * (1f + Mathf.Sin(Time.unscaledTime * 4.5f) * 0.045f);
-        }
-
-        // Update sky phase label in HUD
         if (skyBadgeText != null && ResponsiveWorld.Instance != null && hudLayer.gameObject.activeSelf)
         {
             skyBadgeText.text = ResponsiveWorld.Instance.SkyPhaseName;
         }
 
-        // Fade flash overlay
         if (flashOverlay != null && flashAlpha > 0.002f)
         {
             flashAlpha = Mathf.Max(0f, flashAlpha - dt * 2.8f);
@@ -654,106 +1063,186 @@ public class LiquidGlassUI : MonoBehaviour
     }
 
     // -------------------------------------------------------------------------
-    // UI BUILDER HELPERS
+    // MULTI-LAYER LIQUID GLASS UI BUILDER HELPERS
     // -------------------------------------------------------------------------
-    private RectTransform CreateGlassCard(Transform parent, Vector2 anchor, Vector2 size, Color tint)
+    private RectTransform CreateGlassCard(Transform parent, Vector2 anchor, Vector2 pos, Vector2 size, Color tint, out LiquidGlassModalFX modalFx)
     {
-        GameObject shadow = new GameObject("GlassCardShadow", typeof(RectTransform), typeof(Image));
-        shadow.transform.SetParent(parent, false);
+        GameObject container = new GameObject("GlassCard", typeof(RectTransform), typeof(CanvasGroup), typeof(LiquidGlassModalFX));
+        container.transform.SetParent(parent, false);
+        RectTransform rt = container.GetComponent<RectTransform>();
+        rt.anchorMin = rt.anchorMax = anchor;
+        rt.sizeDelta = size;
+        rt.anchoredPosition = pos;
+        modalFx = container.GetComponent<LiquidGlassModalFX>();
+
+        // 1. Soft elevation drop shadow behind the card
+        GameObject shadow = new GameObject("Shadow", typeof(RectTransform), typeof(Image));
+        shadow.transform.SetParent(rt, false);
         RectTransform sRt = shadow.GetComponent<RectTransform>();
-        sRt.anchorMin = sRt.anchorMax = anchor;
-        sRt.sizeDelta = size + new Vector2(44f, 44f);
-        sRt.anchoredPosition = new Vector2(0f, -12f);
+        sRt.anchorMin = Vector2.zero;
+        sRt.anchorMax = Vector2.one;
+        sRt.offsetMin = new Vector2(-24f, -34f);
+        sRt.offsetMax = new Vector2(24f, 12f);
         Image sImg = shadow.GetComponent<Image>();
         sImg.sprite = ProceduralAssets.GetSoftShadowSprite();
         sImg.type = Image.Type.Sliced;
         sImg.raycastTarget = false;
 
-        GameObject go = new GameObject("GlassCard", typeof(RectTransform), typeof(Image));
-        go.transform.SetParent(parent, false);
-        RectTransform rt = go.GetComponent<RectTransform>();
-        rt.anchorMin = rt.anchorMax = anchor;
-        rt.sizeDelta = size;
-        rt.anchoredPosition = Vector2.zero;
-        Image img = go.GetComponent<Image>();
-        img.sprite = ProceduralAssets.GetGlassCardSprite();
-        img.type = Image.Type.Sliced;
-        img.color = tint;
+        // 2. Frosted tinted glass body (blocks taps behind modal)
+        GameObject body = new GameObject("FrostedBody", typeof(RectTransform), typeof(Image));
+        body.transform.SetParent(rt, false);
+        StretchFull(body.GetComponent<RectTransform>());
+        Image bImg = body.GetComponent<Image>();
+        bImg.sprite = ProceduralAssets.GetGlassCardSprite();
+        bImg.type = Image.Type.Sliced;
+        bImg.color = tint;
+        bImg.raycastTarget = true;
 
-        // Keep shadow synced under card even when animated
-        sRt.SetParent(rt, true);
-        sRt.SetAsFirstSibling();
-        sRt.anchorMin = new Vector2(0f, 0f);
-        sRt.anchorMax = new Vector2(1f, 1f);
-        sRt.offsetMin = new Vector2(-22f, -34f);
-        sRt.offsetMax = new Vector2(22f, 10f);
+        // 3. Un-tinted crisp luminous specular top-edge highlight + outer rim
+        GameObject rim = new GameObject("SpecularRim", typeof(RectTransform), typeof(Image));
+        rim.transform.SetParent(rt, false);
+        StretchFull(rim.GetComponent<RectTransform>());
+        Image rImg = rim.GetComponent<Image>();
+        rImg.sprite = ProceduralAssets.GetGlassCardRimSprite();
+        rImg.type = Image.Type.Sliced;
+        rImg.color = Color.white;
+        rImg.raycastTarget = false;
 
         return rt;
     }
 
     private RectTransform CreateGlassPill(Transform parent, Vector2 anchor, Vector2 pos, Vector2 size, Color tint)
     {
-        GameObject go = new GameObject("GlassPill", typeof(RectTransform), typeof(Image));
-        go.transform.SetParent(parent, false);
-        RectTransform rt = go.GetComponent<RectTransform>();
+        GameObject container = new GameObject("GlassPill", typeof(RectTransform));
+        container.transform.SetParent(parent, false);
+        RectTransform rt = container.GetComponent<RectTransform>();
         rt.anchorMin = rt.anchorMax = anchor;
         rt.anchoredPosition = pos;
         rt.sizeDelta = size;
-        Image img = go.GetComponent<Image>();
-        img.sprite = ProceduralAssets.GetGlassPillSprite();
-        img.type = Image.Type.Sliced;
-        img.color = tint;
-        img.raycastTarget = false;
+
+        GameObject body = new GameObject("FrostedBody", typeof(RectTransform), typeof(Image));
+        body.transform.SetParent(rt, false);
+        StretchFull(body.GetComponent<RectTransform>());
+        Image bImg = body.GetComponent<Image>();
+        bImg.sprite = ProceduralAssets.GetGlassPillSprite();
+        bImg.type = Image.Type.Sliced;
+        bImg.color = tint;
+        bImg.raycastTarget = false;
+
+        GameObject rim = new GameObject("SpecularRim", typeof(RectTransform), typeof(Image));
+        rim.transform.SetParent(rt, false);
+        StretchFull(rim.GetComponent<RectTransform>());
+        Image rImg = rim.GetComponent<Image>();
+        rImg.sprite = ProceduralAssets.GetGlassPillRimSprite();
+        rImg.type = Image.Type.Sliced;
+        rImg.color = Color.white;
+        rImg.raycastTarget = false;
+
         return rt;
     }
 
     private RectTransform CreateRoundedBox(Transform parent, Vector2 anchor, Vector2 pos, Vector2 size, Color tint)
     {
-        GameObject go = new GameObject("RoundedBox", typeof(RectTransform), typeof(Image));
-        go.transform.SetParent(parent, false);
-        RectTransform rt = go.GetComponent<RectTransform>();
+        GameObject container = new GameObject("RoundedBox", typeof(RectTransform));
+        container.transform.SetParent(parent, false);
+        RectTransform rt = container.GetComponent<RectTransform>();
         rt.anchorMin = rt.anchorMax = anchor;
         rt.anchoredPosition = pos;
         rt.sizeDelta = size;
-        Image img = go.GetComponent<Image>();
-        img.sprite = ProceduralAssets.GetGlassCardSprite();
-        img.type = Image.Type.Sliced;
-        img.color = tint;
-        img.raycastTarget = false;
+
+        GameObject body = new GameObject("FrostedBody", typeof(RectTransform), typeof(Image));
+        body.transform.SetParent(rt, false);
+        StretchFull(body.GetComponent<RectTransform>());
+        Image bImg = body.GetComponent<Image>();
+        bImg.sprite = ProceduralAssets.GetGlassCardSprite();
+        bImg.type = Image.Type.Sliced;
+        bImg.color = tint;
+        bImg.raycastTarget = false;
+
+        GameObject rim = new GameObject("SpecularRim", typeof(RectTransform), typeof(Image));
+        rim.transform.SetParent(rt, false);
+        StretchFull(rim.GetComponent<RectTransform>());
+        Image rImg = rim.GetComponent<Image>();
+        rImg.sprite = ProceduralAssets.GetGlassCardRimSprite();
+        rImg.type = Image.Type.Sliced;
+        rImg.color = new Color(1f, 1f, 1f, 0.45f);
+        rImg.raycastTarget = false;
+
         return rt;
     }
 
-    private RectTransform CreateGlassButton(Transform parent, Vector2 anchor, Vector2 pos, Vector2 size, string label, Color tint, int fontSize, UnityEngine.Events.UnityAction onClick)
+    private RectTransform CreateGlassButton(Transform parent, Vector2 anchor, Vector2 pos, Vector2 size, string label, Color tint, int fontSize, Sprite iconSprite, UnityEngine.Events.UnityAction onClick)
     {
-        GameObject go = new GameObject($"Btn_{label}", typeof(RectTransform), typeof(Image), typeof(Button));
+        GameObject go = new GameObject($"Btn_{label}", typeof(RectTransform), typeof(Image), typeof(Button), typeof(LiquidGlassButtonFX));
         go.transform.SetParent(parent, false);
         RectTransform rt = go.GetComponent<RectTransform>();
         rt.anchorMin = rt.anchorMax = anchor;
         rt.anchoredPosition = pos;
         rt.sizeDelta = size;
 
-        Image img = go.GetComponent<Image>();
-        img.sprite = ProceduralAssets.GetGlassHighlightSprite();
-        img.type = Image.Type.Sliced;
-        img.color = tint;
+        Image bodyImg = go.GetComponent<Image>();
+        bodyImg.sprite = ProceduralAssets.GetGlassPillSprite();
+        bodyImg.type = Image.Type.Sliced;
+        bodyImg.color = tint;
+        bodyImg.raycastTarget = true;
 
         Button btn = go.GetComponent<Button>();
-        btn.targetGraphic = img;
-        ColorBlock cb = btn.colors;
-        cb.normalColor = Color.white;
-        cb.highlightedColor = new Color(1.06f, 1.06f, 1.06f, 1f);
-        cb.pressedColor = new Color(0.84f, 0.88f, 0.94f, 1f);
-        btn.colors = cb;
+        btn.targetGraphic = bodyImg;
+        btn.transition = Selectable.Transition.None;
         btn.onClick.AddListener(onClick);
 
+        // Hover glow overlay
+        GameObject glowGo = new GameObject("HoverGlow", typeof(RectTransform), typeof(Image));
+        glowGo.transform.SetParent(rt, false);
+        StretchFull(glowGo.GetComponent<RectTransform>());
+        Image glowImg = glowGo.GetComponent<Image>();
+        glowImg.sprite = ProceduralAssets.GetGlassPillSprite();
+        glowImg.type = Image.Type.Sliced;
+        glowImg.color = new Color(1f, 1f, 1f, 0f);
+        glowImg.raycastTarget = false;
+
+        LiquidGlassButtonFX btnFx = go.GetComponent<LiquidGlassButtonFX>();
+        btnFx.hoverOverlay = glowImg;
+
+        // Luminous glass rim on top
+        GameObject rimGo = new GameObject("SpecularRim", typeof(RectTransform), typeof(Image));
+        rimGo.transform.SetParent(rt, false);
+        StretchFull(rimGo.GetComponent<RectTransform>());
+        Image rimImg = rimGo.GetComponent<Image>();
+        rimImg.sprite = ProceduralAssets.GetGlassPillRimSprite();
+        rimImg.type = Image.Type.Sliced;
+        rimImg.color = Color.white;
+        rimImg.raycastTarget = false;
+
+        if (iconSprite != null)
+        {
+            GameObject ic = new GameObject("BtnIcon", typeof(RectTransform), typeof(Image));
+            ic.transform.SetParent(rt, false);
+            RectTransform iRt = ic.GetComponent<RectTransform>();
+            float iconSize = Mathf.Min(36f, size.y * 0.44f);
+            iRt.anchorMin = iRt.anchorMax = new Vector2(0f, 0.5f);
+            iRt.anchoredPosition = new Vector2(36f, 0f);
+            iRt.sizeDelta = new Vector2(iconSize, iconSize);
+            Image iImg = ic.GetComponent<Image>();
+            iImg.sprite = iconSprite;
+            iImg.color = TextWhite;
+            iImg.preserveAspect = true;
+            iImg.raycastTarget = false;
+        }
+
         Text txt = CreateText(rt, label, fontSize, FontStyle.Bold, TextWhite, TextAnchor.MiddleCenter);
-        AddSoftTextShadow(txt, new Vector2(0f, -2f), new Color(0f, 0f, 0f, 0.35f));
+        if (iconSprite != null)
+        {
+            txt.rectTransform.offsetMin = new Vector2(30f, 0f);
+            txt.rectTransform.offsetMax = new Vector2(-12f, 0f);
+        }
+        AddSoftTextShadow(txt, new Vector2(0f, -2f), new Color(0f, 0f, 0f, 0.38f));
         return rt;
     }
 
-    private RectTransform CreateGlassCircleButton(Transform parent, Vector2 anchor, Vector2 pos, float size, Sprite iconSprite, out Image iconOut, UnityEngine.Events.UnityAction onClick)
+    private RectTransform CreateGlassCircleButton(Transform parent, Vector2 anchor, Vector2 pos, float size, Sprite iconSprite, Color tint, out Image iconOut, UnityEngine.Events.UnityAction onClick)
     {
-        GameObject go = new GameObject("GlassCircleBtn", typeof(RectTransform), typeof(Image), typeof(Button));
+        GameObject go = new GameObject("GlassCircleBtn", typeof(RectTransform), typeof(Image), typeof(Button), typeof(LiquidGlassButtonFX));
         go.transform.SetParent(parent, false);
         RectTransform rt = go.GetComponent<RectTransform>();
         rt.anchorMin = rt.anchorMax = anchor;
@@ -763,11 +1252,34 @@ public class LiquidGlassUI : MonoBehaviour
         Image bg = go.GetComponent<Image>();
         bg.sprite = ProceduralAssets.GetGlassCircleSprite();
         bg.type = Image.Type.Simple;
-        bg.color = PillTint;
+        bg.color = tint;
+        bg.raycastTarget = true;
 
         Button btn = go.GetComponent<Button>();
         btn.targetGraphic = bg;
+        btn.transition = Selectable.Transition.None;
         btn.onClick.AddListener(onClick);
+
+        GameObject glowGo = new GameObject("HoverGlow", typeof(RectTransform), typeof(Image));
+        glowGo.transform.SetParent(rt, false);
+        StretchFull(glowGo.GetComponent<RectTransform>());
+        Image glowImg = glowGo.GetComponent<Image>();
+        glowImg.sprite = ProceduralAssets.GetGlassCircleSprite();
+        glowImg.type = Image.Type.Simple;
+        glowImg.color = new Color(1f, 1f, 1f, 0f);
+        glowImg.raycastTarget = false;
+
+        LiquidGlassButtonFX btnFx = go.GetComponent<LiquidGlassButtonFX>();
+        btnFx.hoverOverlay = glowImg;
+
+        GameObject rimGo = new GameObject("SpecularRim", typeof(RectTransform), typeof(Image));
+        rimGo.transform.SetParent(rt, false);
+        StretchFull(rimGo.GetComponent<RectTransform>());
+        Image rimImg = rimGo.GetComponent<Image>();
+        rimImg.sprite = ProceduralAssets.GetGlassCircleRimSprite();
+        rimImg.type = Image.Type.Simple;
+        rimImg.color = Color.white;
+        rimImg.raycastTarget = false;
 
         GameObject ic = new GameObject("Icon", typeof(RectTransform), typeof(Image));
         ic.transform.SetParent(rt, false);
@@ -782,6 +1294,74 @@ public class LiquidGlassUI : MonoBehaviour
         iconOut.preserveAspect = true;
         iconOut.raycastTarget = false;
         return rt;
+    }
+
+    private Slider CreateGlassSlider(Transform parent, Vector2 anchor, Vector2 pos, Vector2 size, UnityEngine.Events.UnityAction<float> onValueChanged)
+    {
+        GameObject sliderGo = new GameObject("GlassSlider", typeof(RectTransform), typeof(Slider));
+        sliderGo.transform.SetParent(parent, false);
+        RectTransform sRt = sliderGo.GetComponent<RectTransform>();
+        sRt.anchorMin = sRt.anchorMax = anchor;
+        sRt.anchoredPosition = pos;
+        sRt.sizeDelta = size;
+
+        // Track background
+        GameObject bgGo = new GameObject("Background", typeof(RectTransform), typeof(Image));
+        bgGo.transform.SetParent(sRt, false);
+        RectTransform bgRt = bgGo.GetComponent<RectTransform>();
+        bgRt.anchorMin = new Vector2(0f, 0.30f);
+        bgRt.anchorMax = new Vector2(1f, 0.70f);
+        bgRt.offsetMin = Vector2.zero;
+        bgRt.offsetMax = Vector2.zero;
+        Image bgImg = bgGo.GetComponent<Image>();
+        bgImg.sprite = ProceduralAssets.GetGlassPillSprite();
+        bgImg.type = Image.Type.Sliced;
+        bgImg.color = new Color(1f, 1f, 1f, 0.18f);
+
+        // Fill area
+        GameObject fillArea = new GameObject("FillArea", typeof(RectTransform));
+        fillArea.transform.SetParent(sRt, false);
+        RectTransform faRt = fillArea.GetComponent<RectTransform>();
+        faRt.anchorMin = new Vector2(0f, 0.30f);
+        faRt.anchorMax = new Vector2(1f, 0.70f);
+        faRt.offsetMin = new Vector2(4f, 0f);
+        faRt.offsetMax = new Vector2(-4f, 0f);
+
+        GameObject fillGo = new GameObject("Fill", typeof(RectTransform), typeof(Image));
+        fillGo.transform.SetParent(faRt, false);
+        RectTransform fRt = fillGo.GetComponent<RectTransform>();
+        StretchFull(fRt);
+        Image fImg = fillGo.GetComponent<Image>();
+        fImg.sprite = ProceduralAssets.GetGlassPillSprite();
+        fImg.type = Image.Type.Sliced;
+        fImg.color = AccentCyan;
+
+        // Handle slide area
+        GameObject handleArea = new GameObject("HandleSlideArea", typeof(RectTransform));
+        handleArea.transform.SetParent(sRt, false);
+        RectTransform haRt = handleArea.GetComponent<RectTransform>();
+        StretchFull(haRt);
+        haRt.offsetMin = new Vector2(16f, 0f);
+        haRt.offsetMax = new Vector2(-16f, 0f);
+
+        GameObject handleGo = new GameObject("Handle", typeof(RectTransform), typeof(Image));
+        handleGo.transform.SetParent(haRt, false);
+        RectTransform hRt = handleGo.GetComponent<RectTransform>();
+        hRt.sizeDelta = new Vector2(32f, 32f);
+        Image hImg = handleGo.GetComponent<Image>();
+        hImg.sprite = ProceduralAssets.GetGlassCircleSprite();
+        hImg.color = Color.white;
+
+        Slider slider = sliderGo.GetComponent<Slider>();
+        slider.fillRect = fRt;
+        slider.handleRect = hRt;
+        slider.targetGraphic = hImg;
+        slider.minValue = 0f;
+        slider.maxValue = 1f;
+        slider.value = 1f;
+        slider.onValueChanged.AddListener(onValueChanged);
+
+        return slider;
     }
 
     private Text CreateText(Transform parent, string content, int fontSize, FontStyle style, Color color, TextAnchor alignment)
