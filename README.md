@@ -38,11 +38,11 @@
 
 ---
 
-## 📸 Screenshots (Original v1.1)
+## 📸 Screenshots (v2.1 — Liquid Glass)
 
-| Start Screen | Active Gameplay | Game Over |
+| Start Menu | Active Gameplay | Game Over |
 | :---: | :---: | :---: |
-| ![Start Screen](start.png) | ![Active Gameplay](gameplay.png) | ![Game Over Screen](gameover.png) |
+| ![Start Menu](start.png) | ![Active Gameplay](gameplay.png) | ![Game Over Screen](gameover.png) |
 
 ---
 
