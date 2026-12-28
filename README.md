@@ -19,9 +19,8 @@
 | **Web (Live — Vercel)** | Browser | [Play Now](https://flappy-fly-sooty.vercel.app) | Opens immediately in browser (`webgl` branch deployed on Vercel). Click / **Space** / **Up Arrow** to flap, **Esc** to Pause. |
 | **Android (Phone / Tablet)** | `FlappyBird.apk` | [Download APK](https://github.com/ShankVerse/FLAPPY_FLY-game/releases/latest/download/FlappyBird.apk) | Tap the APK to install (*allow "Install unknown apps"* if prompted). Plays in **Landscape** (`ARM64` + `ARMv7`). |
 | **Windows (PC 64-bit)** | `FlappyBird-Windows.zip` | [Download Windows ZIP](https://github.com/ShankVerse/FLAPPY_FLY-game/releases/latest/download/FlappyBird-Windows.zip) | Right-click → **Extract All**, then open **`FlappyBird.exe`**. Click / **Space** / **Up Arrow** to flap, **Esc** to Pause. |
-| **Web (Self-host ZIP)** | `FlappyBird-WebGL.zip` | [Download WebGL ZIP](https://github.com/ShankVerse/FLAPPY_FLY-game/releases/latest/download/FlappyBird-WebGL.zip) | Extract and deploy directly to **Vercel** (includes `vercel.json` MIME/compression headers) or any static web host. |
 
-> **Alternative (GitHub Actions Artifacts):** Every push to `main` also builds fresh artifacts in **[Actions → Build Android APK, Windows & WebGL](https://github.com/ShankVerse/FLAPPY_FLY-game/actions/workflows/android-apk.yml)**. Open the latest green run, scroll past **Annotations** down to **Artifacts**, and download **`FlappyBird-Android-APK`**, **`FlappyBird-Windows-PC`**, or **`FlappyBird-WebGL`** *(requires GitHub sign-in)*.
+> **Alternative (GitHub Actions Artifacts):** Every push to `main` also builds fresh artifacts in **[Actions → Build Android APK, Windows & WebGL](https://github.com/ShankVerse/FLAPPY_FLY-game/actions/workflows/android-apk.yml)**. Open the latest green run, scroll past **Annotations** down to **Artifacts**, and download **`FlappyBird-Android-APK`** or **`FlappyBird-Windows-PC`** *(requires GitHub sign-in)*.
 
 ---
 
